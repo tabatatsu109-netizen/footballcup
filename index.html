@@ -1,0 +1,3123 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tournament Manager</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #0f0f11;
+    --bg2: #161618;
+    --bg3: #1e1e22;
+    --bg4: #26262c;
+    --border: #2e2e36;
+    --border2: #3a3a44;
+    --text: #f0f0f4;
+    --text2: #a0a0b0;
+    --text3: #606070;
+    --accent: #00d4ff;
+    --accent2: #0099cc;
+    --green: #00e676;
+    --red: #ff4444;
+    --orange: #ff9500;
+    --yellow: #ffd600;
+    --purple: #bb86fc;
+    --radius: 10px;
+    --radius-sm: 6px;
+    --shadow: 0 4px 24px rgba(0,0,0,0.4);
+    --transition: 0.18s ease;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    font-family: 'Noto Sans JP', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    font-size: 14px;
+    line-height: 1.6;
+  }
+
+  /* ===== LAYOUT ===== */
+  #app { display: flex; flex-direction: column; min-height: 100vh; }
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 20px; height: 56px;
+    background: var(--bg2); border-bottom: 1px solid var(--border);
+    position: sticky; top: 0; z-index: 100;
+    backdrop-filter: blur(10px);
+  }
+  .topbar-left { display: flex; align-items: center; gap: 12px; }
+  .logo { font-family: 'Space Mono', monospace; font-size: 15px; font-weight: 700; color: var(--accent); letter-spacing: 0.05em; }
+  .tournament-name { font-size: 13px; color: var(--text2); border-left: 1px solid var(--border); padding-left: 12px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .topbar-right { display: flex; align-items: center; gap: 10px; }
+  .sync-status { font-size: 11px; display: flex; align-items: center; gap: 5px; }
+  .sync-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--green); animation: pulse 2s infinite; }
+  .sync-dot.syncing { background: var(--yellow); animation: spin 1s linear infinite; border-radius: 50%; }
+  .sync-dot.error { background: var(--red); animation: none; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .back-btn {
+    display: none; align-items: center; gap: 6px;
+    background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius-sm);
+    color: var(--text2); padding: 6px 12px; cursor: pointer; font-size: 13px; font-family: inherit;
+    transition: var(--transition);
+  }
+  .back-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .back-btn.visible { display: flex; }
+
+  main { flex: 1; padding: 24px 20px; max-width: 1200px; margin: 0 auto; width: 100%; }
+
+  /* ===== SCREEN ===== */
+  .screen { display: none; }
+  .screen.active { display: block; }
+
+  /* ===== HOME ===== */
+  .home-header { margin-bottom: 28px; }
+  .home-header h1 { font-size: 22px; font-weight: 700; }
+  .home-header p { color: var(--text2); font-size: 13px; margin-top: 4px; }
+  .home-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 14px;
+  }
+  .menu-card {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 20px;
+    cursor: pointer; transition: var(--transition);
+    display: flex; flex-direction: column; gap: 10px;
+    position: relative; overflow: hidden;
+  }
+  .menu-card::before {
+    content: ''; position: absolute; inset: 0;
+    background: linear-gradient(135deg, transparent 60%, var(--accent-card) 200%);
+    opacity: 0; transition: var(--transition);
+  }
+  .menu-card:hover { border-color: var(--accent-card); transform: translateY(-2px); box-shadow: 0 8px 30px rgba(0,0,0,0.3); }
+  .menu-card:hover::before { opacity: 0.05; }
+  .card-icon { font-size: 26px; line-height: 1; }
+  .card-title { font-size: 15px; font-weight: 700; }
+  .card-desc { font-size: 12px; color: var(--text2); line-height: 1.4; }
+  .card-badge { position: absolute; top: 12px; right: 12px; font-size: 10px; background: var(--accent-card); color: #000; border-radius: 20px; padding: 2px 7px; font-weight: 700; }
+
+  /* ===== PAGE HEADER ===== */
+  .page-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+  .page-title { font-size: 20px; font-weight: 700; }
+  .page-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+
+  /* ===== BUTTONS ===== */
+  .btn {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 8px 16px; border-radius: var(--radius-sm);
+    font-size: 13px; font-family: inherit; font-weight: 500;
+    cursor: pointer; border: none; transition: var(--transition);
+    white-space: nowrap;
+  }
+  .btn-primary { background: var(--accent); color: #000; }
+  .btn-primary:hover { background: var(--accent2); }
+  .btn-secondary { background: var(--bg3); border: 1px solid var(--border); color: var(--text); }
+  .btn-secondary:hover { border-color: var(--border2); background: var(--bg4); }
+  .btn-success { background: var(--green); color: #000; }
+  .btn-success:hover { opacity: 0.85; }
+  .btn-danger { background: transparent; border: 1px solid var(--red); color: var(--red); }
+  .btn-danger:hover { background: var(--red); color: #fff; }
+  .btn-warn { background: var(--orange); color: #000; }
+  .btn-warn:hover { opacity: 0.85; }
+  .btn-sm { padding: 5px 10px; font-size: 12px; }
+  .btn-icon { padding: 7px; background: var(--bg3); border: 1px solid var(--border); border-radius: var(--radius-sm); color: var(--text2); cursor: pointer; font-size: 14px; transition: var(--transition); }
+  .btn-icon:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* ===== TABLE ===== */
+  .table-wrap { overflow-x: auto; border-radius: var(--radius); border: 1px solid var(--border); }
+  table { width: 100%; border-collapse: collapse; white-space: nowrap; }
+  thead tr { background: var(--bg3); }
+  th { padding: 11px 14px; text-align: left; font-size: 11px; font-weight: 700; color: var(--text2); text-transform: uppercase; letter-spacing: 0.06em; }
+  td { padding: 11px 14px; border-top: 1px solid var(--border); font-size: 13px; }
+  tbody tr:hover { background: var(--bg3); }
+  .td-actions { display: flex; gap: 6px; }
+
+  /* ===== BADGES ===== */
+  .badge {
+    display: inline-flex; align-items: center;
+    padding: 3px 9px; border-radius: 20px;
+    font-size: 11px; font-weight: 700;
+  }
+  .badge-green { background: rgba(0,230,118,0.15); color: var(--green); }
+  .badge-red { background: rgba(255,68,68,0.15); color: var(--red); }
+  .badge-orange { background: rgba(255,149,0,0.15); color: var(--orange); }
+  .badge-blue { background: rgba(0,212,255,0.15); color: var(--accent); }
+  .badge-purple { background: rgba(187,134,252,0.15); color: var(--purple); }
+  .badge-gray { background: var(--bg4); color: var(--text2); }
+
+  /* ===== SEARCH / FILTER ===== */
+  .filter-bar { display: flex; gap: 10px; margin-bottom: 16px; flex-wrap: wrap; }
+  .search-input {
+    flex: 1; min-width: 180px;
+    background: var(--bg3); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); color: var(--text);
+    padding: 8px 12px; font-size: 13px; font-family: inherit;
+    transition: var(--transition);
+  }
+  .search-input:focus { outline: none; border-color: var(--accent); }
+  .search-input::placeholder { color: var(--text3); }
+  select.filter-select {
+    background: var(--bg3); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); color: var(--text);
+    padding: 8px 12px; font-size: 13px; font-family: inherit;
+    cursor: pointer; min-width: 120px;
+  }
+  select.filter-select:focus { outline: none; border-color: var(--accent); }
+
+  /* ===== MODAL ===== */
+  .modal-overlay {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,0.7); z-index: 200;
+    align-items: center; justify-content: center; padding: 20px;
+  }
+  .modal-overlay.open { display: flex; }
+  .modal {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); width: 100%; max-width: 560px;
+    max-height: 90vh; overflow-y: auto;
+    box-shadow: var(--shadow);
+    animation: modalIn 0.2s ease;
+  }
+  @keyframes modalIn { from { transform: scale(0.95); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  .modal-header { display: flex; align-items: center; justify-content: space-between; padding: 18px 20px; border-bottom: 1px solid var(--border); }
+  .modal-title { font-size: 16px; font-weight: 700; }
+  .modal-close { background: none; border: none; color: var(--text2); font-size: 20px; cursor: pointer; line-height: 1; transition: var(--transition); }
+  .modal-close:hover { color: var(--text); }
+  .modal-body { padding: 20px; }
+  .modal-footer { padding: 14px 20px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 10px; }
+
+  /* ===== FORM ===== */
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .form-group { display: flex; flex-direction: column; gap: 5px; }
+  .form-group.full { grid-column: 1 / -1; }
+  label { font-size: 12px; font-weight: 500; color: var(--text2); }
+  input[type="text"], input[type="email"], input[type="tel"], input[type="date"], input[type="time"], input[type="number"], textarea, select {
+    background: var(--bg3); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); color: var(--text);
+    padding: 9px 12px; font-size: 13px; font-family: inherit;
+    transition: var(--transition); width: 100%;
+  }
+  input:focus, textarea:focus, select:focus { outline: none; border-color: var(--accent); }
+  textarea { resize: vertical; min-height: 80px; }
+
+  /* ===== STATS ROW ===== */
+  .stats-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-bottom: 20px; }
+  .stat-card {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px 16px;
+  }
+  .stat-label { font-size: 11px; color: var(--text2); margin-bottom: 4px; }
+  .stat-value { font-size: 22px; font-weight: 700; font-family: 'Space Mono', monospace; }
+  .stat-value.green { color: var(--green); }
+  .stat-value.red { color: var(--red); }
+  .stat-value.blue { color: var(--accent); }
+  .stat-value.orange { color: var(--orange); }
+
+  /* ===== TABS ===== */
+  .tabs { display: flex; gap: 2px; margin-bottom: 18px; background: var(--bg3); padding: 4px; border-radius: var(--radius-sm); width: fit-content; }
+  .tab-btn {
+    padding: 7px 16px; border-radius: 5px; border: none;
+    background: none; color: var(--text2); font-size: 13px; font-family: inherit;
+    cursor: pointer; transition: var(--transition);
+  }
+  .tab-btn.active { background: var(--bg4); color: var(--text); font-weight: 500; }
+  .tab-btn:hover:not(.active) { color: var(--text); }
+
+  /* ===== PROGRESS BAR ===== */
+  .progress-bar { background: var(--bg4); border-radius: 4px; height: 6px; overflow: hidden; }
+  .progress-fill { height: 100%; border-radius: 4px; transition: width 0.4s ease; }
+
+  /* ===== NOTICE / EMPTY ===== */
+  .empty-state { text-align: center; padding: 50px 20px; color: var(--text2); }
+  .empty-state .empty-icon { font-size: 36px; margin-bottom: 10px; }
+  .empty-state p { font-size: 14px; }
+
+  /* ===== TOAST ===== */
+  #toast-container { position: fixed; bottom: 20px; right: 20px; z-index: 999; display: flex; flex-direction: column; gap: 8px; }
+  .toast {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 12px 16px;
+    font-size: 13px; max-width: 300px;
+    animation: toastIn 0.2s ease; box-shadow: var(--shadow);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .toast.success { border-color: var(--green); }
+  .toast.error { border-color: var(--red); }
+  .toast.warn { border-color: var(--orange); }
+  @keyframes toastIn { from { transform: translateX(30px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+
+  /* ===== PAYMENT ===== */
+  .payment-amount { font-family: 'Space Mono', monospace; font-size: 13px; }
+
+  /* ===== MATCH CARD ===== */
+  .match-card {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px 16px;
+    margin-bottom: 10px; transition: var(--transition);
+  }
+  .match-card:hover { border-color: var(--border2); }
+  .match-card.live { border-color: var(--green); }
+  .match-card.done { opacity: 0.65; }
+  .match-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+  .match-meta { font-size: 11px; color: var(--text2); }
+  .match-teams { display: flex; align-items: center; gap: 12px; justify-content: center; }
+  .match-team { font-size: 14px; font-weight: 700; flex: 1; }
+  .match-team.right { text-align: right; }
+  .match-score { display: flex; align-items: center; gap: 8px; }
+  .score-num { font-family: 'Space Mono', monospace; font-size: 20px; font-weight: 700; min-width: 28px; text-align: center; }
+  .score-sep { color: var(--text3); }
+
+  /* ===== ALERT / NOTICE ===== */
+  .alert {
+    border-radius: var(--radius-sm); padding: 12px 14px;
+    font-size: 13px; margin-bottom: 12px;
+    display: flex; align-items: flex-start; gap: 8px;
+  }
+  .alert-warn { background: rgba(255,149,0,0.1); border: 1px solid rgba(255,149,0,0.3); color: var(--orange); }
+  .alert-error { background: rgba(255,68,68,0.1); border: 1px solid rgba(255,68,68,0.3); color: var(--red); }
+  .alert-info { background: rgba(0,212,255,0.1); border: 1px solid rgba(0,212,255,0.3); color: var(--accent); }
+  .alert-success { background: rgba(0,230,118,0.1); border: 1px solid rgba(0,230,118,0.3); color: var(--green); }
+
+  /* ===== EMERGENCY ===== */
+  .emg-log-item {
+    background: var(--bg3); border: 1px solid var(--border);
+    border-radius: var(--radius-sm); padding: 12px 14px; margin-bottom: 8px;
+  }
+  .emg-log-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+  .emg-log-title { font-size: 13px; font-weight: 700; }
+  .emg-log-time { font-size: 11px; color: var(--text3); }
+  .emg-log-body { font-size: 12px; color: var(--text2); margin-top: 4px; }
+
+  /* ===== HQ PROGRESS ===== */
+  .hq-match {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 16px;
+    margin-bottom: 10px;
+  }
+  .hq-match.current { border-color: var(--green); background: rgba(0,230,118,0.05); }
+  .hq-match.next { border-color: var(--accent); background: rgba(0,212,255,0.04); }
+  .hq-match.delayed { border-color: var(--orange); }
+
+  /* ===== STANDINGS ===== */
+  .rank-num { font-family: 'Space Mono', monospace; font-weight: 700; }
+  .rank-1 { color: var(--yellow); }
+  .rank-2 { color: var(--text2); }
+  .rank-3 { color: var(--orange); }
+
+  /* ===== RESPONSIVE ===== */
+  @media (max-width: 640px) {
+    main { padding: 16px 12px; }
+    .home-grid { grid-template-columns: repeat(2, 1fr); }
+    .form-grid { grid-template-columns: 1fr; }
+    .stats-row { grid-template-columns: repeat(2, 1fr); }
+    .page-header { flex-direction: column; align-items: flex-start; }
+    .topbar { padding: 0 14px; }
+    .tournament-name { display: none; }
+    .filter-bar { flex-direction: column; }
+    .tabs { width: 100%; overflow-x: auto; }
+  }
+  @media (max-width: 400px) {
+    .home-grid { grid-template-columns: 1fr; }
+  }
+
+  /* ===== SETTINGS ===== */
+  .settings-section { margin-bottom: 28px; }
+  .settings-section h3 { font-size: 15px; font-weight: 700; margin-bottom: 14px; padding-bottom: 8px; border-bottom: 1px solid var(--border); }
+
+  /* ===== PHOTO ===== */
+  .photo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+  .photo-item { aspect-ratio: 1; border-radius: var(--radius-sm); overflow: hidden; position: relative; background: var(--bg3); cursor: pointer; }
+  .photo-item img { width: 100%; height: 100%; object-fit: cover; }
+  .photo-overlay { position: absolute; inset: 0; background: rgba(0,0,0,0.5); opacity: 0; display: flex; align-items: center; justify-content: center; transition: var(--transition); }
+  .photo-item:hover .photo-overlay { opacity: 1; }
+  .upload-area {
+    border: 2px dashed var(--border); border-radius: var(--radius);
+    padding: 30px; text-align: center; color: var(--text2);
+    cursor: pointer; transition: var(--transition); margin-bottom: 16px;
+  }
+  .upload-area:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* ===== WIZARD ===== */
+  .wiz-steps {
+    display: flex; align-items: center; gap: 0;
+    margin-bottom: 28px; overflow-x: auto; padding-bottom: 4px;
+  }
+  .wiz-step {
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 14px; border-radius: var(--radius-sm);
+    font-size: 12px; font-weight: 500; color: var(--text3);
+    white-space: nowrap; cursor: pointer; transition: var(--transition);
+    border: 1px solid transparent;
+  }
+  .wiz-step.active { color: var(--accent); border-color: var(--accent); background: rgba(0,212,255,0.08); }
+  .wiz-step.done { color: var(--green); }
+  .wiz-step-num {
+    width: 22px; height: 22px; border-radius: 50%;
+    background: var(--bg4); display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 700; flex-shrink: 0;
+  }
+  .wiz-step.active .wiz-step-num { background: var(--accent); color: #000; }
+  .wiz-step.done .wiz-step-num { background: var(--green); color: #000; }
+  .wiz-arrow { color: var(--text3); font-size: 12px; padding: 0 4px; flex-shrink: 0; }
+  .wiz-panel { display: none; }
+  .wiz-panel.active { display: block; }
+
+  .proposal-card {
+    background: var(--bg2); border: 2px solid var(--border);
+    border-radius: var(--radius); padding: 18px 20px;
+    cursor: pointer; transition: var(--transition);
+    position: relative;
+  }
+  .proposal-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .proposal-card.selected { border-color: var(--accent); background: rgba(0,212,255,0.06); }
+  .proposal-card .recommended-badge {
+    position: absolute; top: -10px; left: 16px;
+    background: var(--accent); color: #000; font-size: 10px; font-weight: 700;
+    padding: 2px 10px; border-radius: 20px;
+  }
+  .proposal-name { font-size: 16px; font-weight: 700; margin-bottom: 6px; }
+  .proposal-desc { font-size: 12px; color: var(--text2); margin-bottom: 12px; line-height: 1.6; }
+  .proposal-stats { display: flex; flex-wrap: wrap; gap: 8px; }
+  .prop-stat {
+    background: var(--bg4); border-radius: var(--radius-sm);
+    padding: 4px 10px; font-size: 11px; color: var(--text2);
+    display: flex; gap: 4px;
+  }
+  .prop-stat strong { color: var(--text); }
+  .prop-stat.warn strong { color: var(--orange); }
+  .prop-stat.ok strong { color: var(--green); }
+  .prop-stat.bad strong { color: var(--red); }
+
+  .diag-item {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 10px 14px; border-radius: var(--radius-sm);
+    margin-bottom: 8px; font-size: 13px;
+  }
+  .diag-item.ok { background: rgba(0,230,118,0.08); border: 1px solid rgba(0,230,118,0.2); }
+  .diag-item.warn { background: rgba(255,149,0,0.08); border: 1px solid rgba(255,149,0,0.2); }
+  .diag-item.bad { background: rgba(255,68,68,0.08); border: 1px solid rgba(255,68,68,0.2); }
+  .diag-icon { font-size: 16px; flex-shrink: 0; margin-top: 1px; }
+
+  .group-table {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 14px;
+    margin-bottom: 10px;
+  }
+  .group-table-header { font-size: 12px; font-weight: 700; color: var(--accent); margin-bottom: 8px; text-transform: uppercase; letter-spacing: 0.06em; }
+  .group-team-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 6px 8px; border-radius: var(--radius-sm);
+    font-size: 13px; transition: var(--transition);
+    border: 1px solid transparent;
+  }
+  .group-team-row:hover { background: var(--bg3); }
+  .group-team-row.dragging { opacity: 0.5; border-color: var(--accent); }
+  .drag-handle { color: var(--text3); cursor: grab; padding: 0 6px; font-size: 14px; }
+  .seed-badge { font-size: 10px; padding: 1px 6px; border-radius: 10px; background: var(--yellow); color: #000; font-weight: 700; }
+
+  .schedule-row {
+    display: grid; grid-template-columns: 60px 70px 90px 1fr 1fr 1fr auto;
+    gap: 8px; align-items: center;
+    padding: 8px 10px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border); margin-bottom: 6px;
+    background: var(--bg2); transition: var(--transition); font-size: 13px;
+  }
+  .schedule-row:hover { border-color: var(--border2); }
+  .schedule-row.live { border-color: var(--green); background: rgba(0,230,118,0.04); }
+  .schedule-row input.s-edit {
+    background: transparent; border: none; border-bottom: 1px solid var(--border);
+    color: var(--text); font-size: 13px; font-family: inherit; width: 100%; padding: 2px 4px;
+  }
+  .schedule-row input.s-edit:focus { outline: none; border-color: var(--accent); }
+
+  .ref-assign-row {
+    display: grid; grid-template-columns: 60px 80px 1fr 1fr 1fr 1fr;
+    gap: 8px; align-items: center;
+    padding: 8px 10px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border); margin-bottom: 6px;
+    background: var(--bg2); font-size: 13px;
+  }
+  .ref-assign-row input.r-edit {
+    background: var(--bg3); border: 1px solid var(--border);
+    border-radius: 4px; color: var(--text); font-size: 12px;
+    font-family: inherit; width: 100%; padding: 4px 6px;
+  }
+  .ref-assign-row input.r-edit:focus { outline: none; border-color: var(--accent); }
+
+  .wiz-nav { display: flex; justify-content: space-between; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--border); }
+
+  .team-input-row {
+    display: flex; align-items: center; gap: 8px;
+    padding: 6px 0; border-bottom: 1px solid var(--border);
+  }
+  .team-input-row:last-child { border-bottom: none; }
+  .team-input-row input { background: var(--bg3); border: 1px solid var(--border); border-radius: 4px; color: var(--text); font-size: 13px; font-family: inherit; padding: 5px 8px; flex: 1; }
+  .team-input-row input:focus { outline: none; border-color: var(--accent); }
+  .team-input-row select { background: var(--bg3); border: 1px solid var(--border); border-radius: 4px; color: var(--text); font-size: 12px; font-family: inherit; padding: 5px 6px; }
+  .team-input-row select:focus { outline: none; border-color: var(--accent); }
+
+  .output-btn-row { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+
+  .schedule-header {
+    display: grid; grid-template-columns: 60px 70px 90px 1fr 1fr 1fr auto;
+    gap: 8px; padding: 6px 10px;
+    font-size: 10px; font-weight: 700; color: var(--text3); text-transform: uppercase; letter-spacing: 0.06em;
+    margin-bottom: 4px;
+  }
+  .ref-header {
+    display: grid; grid-template-columns: 60px 80px 1fr 1fr 1fr 1fr;
+    gap: 8px; padding: 6px 10px;
+    font-size: 10px; font-weight: 700; color: var(--text3); text-transform: uppercase; letter-spacing: 0.06em;
+    margin-bottom: 4px;
+  }
+
+  .section-card {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 20px; margin-bottom: 16px;
+  }
+  .section-card h3 { font-size: 14px; font-weight: 700; margin-bottom: 14px; display: flex; align-items: center; gap: 8px; }
+
+  @media (max-width: 768px) {
+    .schedule-row, .schedule-header { grid-template-columns: 50px 60px 80px 1fr 1fr; }
+    .schedule-row > *:nth-child(7), .schedule-header > *:nth-child(7) { display: none; }
+    .ref-assign-row, .ref-header { grid-template-columns: 50px 1fr 1fr 1fr; }
+    .ref-assign-row > *:nth-child(2), .ref-header > *:nth-child(2),
+    .ref-assign-row > *:nth-child(6), .ref-header > *:nth-child(6) { display: none; }
+    .proposal-stats { gap: 6px; }
+  }
+
+  /* ===== SCROLLBAR ===== */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--text3); }
+
+  /* ===== LOADING ===== */
+  .loading-spinner {
+    width: 28px; height: 28px; border: 3px solid var(--border);
+    border-top-color: var(--accent); border-radius: 50%;
+    animation: spin 0.8s linear infinite; margin: 30px auto;
+  }
+
+  /* Confirm dialog */
+  .confirm-overlay {
+    display: none; position: fixed; inset: 0;
+    background: rgba(0,0,0,0.7); z-index: 300;
+    align-items: center; justify-content: center; padding: 20px;
+  }
+  .confirm-overlay.open { display: flex; }
+  .confirm-box {
+    background: var(--bg2); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 24px; max-width: 360px; width: 100%;
+    box-shadow: var(--shadow); text-align: center;
+  }
+  .confirm-box h3 { font-size: 15px; margin-bottom: 8px; }
+  .confirm-box p { font-size: 13px; color: var(--text2); margin-bottom: 18px; }
+  .confirm-btns { display: flex; gap: 10px; justify-content: center; }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- TOPBAR -->
+  <div class="topbar">
+    <div class="topbar-left">
+      <div class="logo">⚽ TM</div>
+      <div class="tournament-name" id="topbar-name">Tournament Manager</div>
+    </div>
+    <div class="topbar-right">
+      <button class="back-btn" id="back-btn" onclick="goHome()">← ホーム</button>
+      <div class="sync-status">
+        <div class="sync-dot" id="sync-dot"></div>
+        <span id="sync-text" style="color:var(--text3);font-size:11px">保存済</span>
+      </div>
+    </div>
+  </div>
+
+  <main>
+    <!-- ===== HOME ===== -->
+    <div id="screen-home" class="screen active">
+      <div class="home-header">
+        <h1 id="home-title">大会運営システム</h1>
+        <p id="home-subtitle">大会運営本部スタッフ向け管理ツール</p>
+      </div>
+      <div class="home-grid">
+        <div class="menu-card" onclick="showScreen('teams')" style="--accent-card:#00d4ff">
+          <div class="card-icon">🏃</div>
+          <div class="card-title">参加チーム管理</div>
+          <div class="card-desc">チーム登録・編集・検索・CSV出力</div>
+          <div class="card-badge" id="badge-teams">0</div>
+        </div>
+        <div class="menu-card" onclick="showScreen('payment')" style="--accent-card:#00e676">
+          <div class="card-icon">💰</div>
+          <div class="card-title">入金管理</div>
+          <div class="card-desc">入金状況・未入金一覧・合計金額</div>
+          <div class="card-badge" id="badge-unpaid" style="background:var(--red);color:#fff">0</div>
+        </div>
+        <div class="menu-card" onclick="showScreen('matches')" style="--accent-card:#ffd600">
+          <div class="card-icon">⚽</div>
+          <div class="card-title">試合管理</div>
+          <div class="card-desc">試合追加・結果入力・順位表</div>
+          <div class="card-badge" id="badge-matches">0</div>
+        </div>
+        <div class="menu-card" onclick="showScreen('referee')" style="--accent-card:#bb86fc">
+          <div class="card-icon">🟨</div>
+          <div class="card-title">審判管理</div>
+          <div class="card-desc">審判割当・編集</div>
+        </div>
+        <div class="menu-card" onclick="showScreen('emergency')" style="--accent-card:#ff4444">
+          <div class="card-icon">🚨</div>
+          <div class="card-title">緊急連絡</div>
+          <div class="card-desc">全チーム・カテゴリー別一斉連絡</div>
+          <div class="card-badge" id="badge-emg" style="background:var(--red);color:#fff">0</div>
+        </div>
+        <div class="menu-card" onclick="showScreen('hq')" style="--accent-card:#ff9500">
+          <div class="card-icon">🎛️</div>
+          <div class="card-title">本部進行管理</div>
+          <div class="card-desc">試合開始・終了・進行状況</div>
+        </div>
+        <div class="menu-card" onclick="showScreen('photos')" style="--accent-card:#00bcd4">
+          <div class="card-icon">📷</div>
+          <div class="card-title">写真管理</div>
+          <div class="card-desc">アップロード・ギャラリー・DL</div>
+        </div>
+        <div class="menu-card" onclick="showScreen('settings')" style="--accent-card:#78909c">
+          <div class="card-icon">⚙️</div>
+          <div class="card-title">設定</div>
+          <div class="card-desc">大会名・開催日・会場・JSONBin設定</div>
+        </div>
+        <div class="menu-card" onclick="showScreen('wizard')" style="--accent-card:#ff6b6b;grid-column:1/-1">
+          <div style="display:flex;align-items:center;gap:14px">
+            <div class="card-icon" style="font-size:32px">🧙</div>
+            <div>
+              <div class="card-title" style="font-size:16px">大会形式 自動提案ウィザード</div>
+              <div class="card-desc">チーム数・時間を入力するだけで、グループ分け・スケジュール・審判割当を自動生成 ✨</div>
+            </div>
+          </div>
+          <div class="card-badge" style="background:var(--orange);color:#000;position:absolute;top:12px;right:12px">NEW</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== TEAMS ===== -->
+    <div id="screen-teams" class="screen">
+      <div class="page-header">
+        <div class="page-title">🏃 参加チーム管理</div>
+        <div class="page-actions">
+          <button class="btn btn-secondary" onclick="exportCSV()">📥 CSV出力</button>
+          <button class="btn btn-primary" onclick="openTeamModal()">＋ 新規登録</button>
+        </div>
+      </div>
+      <div class="stats-row" id="team-stats-row"></div>
+      <div class="filter-bar">
+        <input type="text" class="search-input" id="team-search" placeholder="🔍 チーム名・担当者で検索..." oninput="renderTeams()">
+        <select class="filter-select" id="team-cat-filter" onchange="renderTeams()">
+          <option value="">全カテゴリー</option>
+        </select>
+        <select class="filter-select" id="team-paid-filter" onchange="renderTeams()">
+          <option value="">入金状況(全)</option>
+          <option value="paid">入金済</option>
+          <option value="unpaid">未入金</option>
+          <option value="partial">一部入金</option>
+        </select>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>チーム名</th>
+              <th>カテゴリー</th>
+              <th>担当者</th>
+              <th>電話番号</th>
+              <th>申込日</th>
+              <th>入金</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="teams-tbody"></tbody>
+        </table>
+      </div>
+      <div id="teams-empty" class="empty-state" style="display:none">
+        <div class="empty-icon">🏃</div>
+        <p>チームが登録されていません<br>「新規登録」から追加してください</p>
+      </div>
+    </div>
+
+    <!-- ===== PAYMENT ===== -->
+    <div id="screen-payment" class="screen">
+      <div class="page-header">
+        <div class="page-title">💰 入金管理</div>
+        <div class="page-actions">
+          <select class="filter-select" id="pay-filter" onchange="renderPayment()">
+            <option value="">全チーム</option>
+            <option value="unpaid">未入金のみ</option>
+            <option value="paid">入金済のみ</option>
+          </select>
+        </div>
+      </div>
+      <div class="stats-row" id="pay-stats-row"></div>
+      <div class="progress-bar" id="pay-progress" style="margin-bottom:20px">
+        <div class="progress-fill" id="pay-progress-fill" style="background:var(--green);width:0%"></div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>チーム名</th>
+              <th>カテゴリー</th>
+              <th>参加費</th>
+              <th>入金日</th>
+              <th>状況</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="payment-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- ===== MATCHES ===== -->
+    <div id="screen-matches" class="screen">
+      <div class="page-header">
+        <div class="page-title">⚽ 試合管理</div>
+        <div class="page-actions">
+          <button class="btn btn-primary" onclick="openMatchModal()">＋ 試合追加</button>
+        </div>
+      </div>
+      <div class="tabs">
+        <button class="tab-btn active" onclick="switchMatchTab('list',this)">試合一覧</button>
+        <button class="tab-btn" onclick="switchMatchTab('standings',this)">順位表</button>
+      </div>
+      <div id="match-tab-list">
+        <div class="filter-bar">
+          <select class="filter-select" id="match-cat-filter" onchange="renderMatches()">
+            <option value="">全カテゴリー</option>
+          </select>
+          <select class="filter-select" id="match-court-filter" onchange="renderMatches()">
+            <option value="">全コート</option>
+          </select>
+          <select class="filter-select" id="match-status-filter" onchange="renderMatches()">
+            <option value="">全状態</option>
+            <option value="scheduled">予定</option>
+            <option value="live">進行中</option>
+            <option value="done">終了</option>
+          </select>
+        </div>
+        <div id="matches-list"></div>
+      </div>
+      <div id="match-tab-standings" style="display:none">
+        <div class="filter-bar">
+          <select class="filter-select" id="standings-cat-filter" onchange="renderStandings()">
+            <option value="">カテゴリーを選択</option>
+          </select>
+        </div>
+        <div id="standings-table"></div>
+      </div>
+    </div>
+
+    <!-- ===== REFEREE ===== -->
+    <div id="screen-referee" class="screen">
+      <div class="page-header">
+        <div class="page-title">🟨 審判管理</div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>試合#</th>
+              <th>時間</th>
+              <th>対戦カード</th>
+              <th>主審</th>
+              <th>副審1</th>
+              <th>副審2</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="referee-tbody"></tbody>
+        </table>
+      </div>
+      <div id="referee-empty" class="empty-state" style="display:none">
+        <div class="empty-icon">🟨</div>
+        <p>試合が登録されていません<br>先に試合管理で試合を追加してください</p>
+      </div>
+    </div>
+
+    <!-- ===== EMERGENCY ===== -->
+    <div id="screen-emergency" class="screen">
+      <div class="page-header">
+        <div class="page-title">🚨 緊急連絡</div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 340px;gap:20px" id="emg-layout">
+        <div>
+          <div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:20px;margin-bottom:16px">
+            <h3 style="font-size:15px;font-weight:700;margin-bottom:14px">新規緊急連絡</h3>
+            <div class="form-group" style="margin-bottom:12px">
+              <label>種別</label>
+              <div style="display:flex;flex-wrap:wrap;gap:8px" id="emg-type-btns">
+                <button class="btn btn-secondary btn-sm emg-type-btn active" data-type="thunder" onclick="selectEmgType(this)">⚡ 雷</button>
+                <button class="btn btn-secondary btn-sm emg-type-btn" data-type="heatstroke" onclick="selectEmgType(this)">🌡️ 熱中症</button>
+                <button class="btn btn-secondary btn-sm emg-type-btn" data-type="parking" onclick="selectEmgType(this)">🅿️ 駐車場</button>
+                <button class="btn btn-secondary btn-sm emg-type-btn" data-type="venue" onclick="selectEmgType(this)">📍 会場変更</button>
+                <button class="btn btn-secondary btn-sm emg-type-btn" data-type="other" onclick="selectEmgType(this)">📢 その他</button>
+              </div>
+            </div>
+            <div class="form-group" style="margin-bottom:12px">
+              <label>タイトル</label>
+              <input type="text" id="emg-title" placeholder="例：雷注意報発令 — 試合一時中断">
+            </div>
+            <div class="form-group" style="margin-bottom:12px">
+              <label>本文</label>
+              <textarea id="emg-body" rows="4" placeholder="連絡内容を入力..."></textarea>
+            </div>
+            <div class="form-group" style="margin-bottom:16px">
+              <label>送信先</label>
+              <select id="emg-target">
+                <option value="all">全チーム</option>
+                <option value="category">カテゴリー別</option>
+              </select>
+            </div>
+            <div class="form-group" id="emg-cat-group" style="margin-bottom:16px;display:none">
+              <label>カテゴリー</label>
+              <select id="emg-cat-select"></select>
+            </div>
+            <button class="btn btn-danger" style="width:100%" onclick="sendEmergency()">🚨 緊急連絡を送信</button>
+          </div>
+        </div>
+        <div>
+          <h3 style="font-size:14px;font-weight:700;margin-bottom:12px;color:var(--text2)">送信履歴</h3>
+          <div id="emg-history"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== HQ ===== -->
+    <div id="screen-hq" class="screen">
+      <div class="page-header">
+        <div class="page-title">🎛️ 本部進行管理</div>
+        <div class="page-actions">
+          <button class="btn btn-secondary" onclick="renderHQ()">🔄 更新</button>
+        </div>
+      </div>
+      <div class="stats-row" id="hq-stats"></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px" id="hq-grid">
+        <div>
+          <h3 style="font-size:13px;font-weight:700;color:var(--green);margin-bottom:10px;text-transform:uppercase;letter-spacing:0.06em">● 進行中</h3>
+          <div id="hq-live"></div>
+        </div>
+        <div>
+          <h3 style="font-size:13px;font-weight:700;color:var(--accent);margin-bottom:10px;text-transform:uppercase;letter-spacing:0.06em">▷ 次の試合</h3>
+          <div id="hq-next"></div>
+        </div>
+      </div>
+      <div style="margin-top:20px">
+        <h3 style="font-size:13px;font-weight:700;color:var(--text2);margin-bottom:10px">全試合一覧</h3>
+        <div id="hq-all"></div>
+      </div>
+    </div>
+
+    <!-- ===== PHOTOS ===== -->
+    <div id="screen-photos" class="screen">
+      <div class="page-header">
+        <div class="page-title">📷 写真管理</div>
+        <div class="page-actions">
+          <button class="btn btn-secondary" onclick="downloadAllPhotos()">📥 全ダウンロード</button>
+        </div>
+      </div>
+      <div class="upload-area" onclick="document.getElementById('photo-input').click()">
+        <div style="font-size:32px;margin-bottom:8px">📸</div>
+        <div style="font-size:14px;font-weight:500">クリックして写真を追加</div>
+        <div style="font-size:12px;color:var(--text3);margin-top:4px">JPG, PNG対応 (複数選択可)</div>
+      </div>
+      <input type="file" id="photo-input" accept="image/*" multiple style="display:none" onchange="handlePhotoUpload(event)">
+      <div class="photo-grid" id="photo-grid"></div>
+      <div id="photo-empty" class="empty-state" style="display:none">
+        <div class="empty-icon">📷</div>
+        <p>写真がありません</p>
+      </div>
+    </div>
+
+    <!-- ===== WIZARD ===== -->
+    <div id="screen-wizard" class="screen">
+      <div class="page-header">
+        <div class="page-title">🧙 大会形式 自動提案ウィザード</div>
+        <div class="page-actions">
+          <button class="btn btn-secondary btn-sm" onclick="wizReset()">🔄 リセット</button>
+        </div>
+      </div>
+
+      <!-- Step indicators -->
+      <div class="wiz-steps" id="wiz-steps">
+        <div class="wiz-step active" id="wiz-step-0" onclick="wizGoStep(0)"><div class="wiz-step-num">1</div>基本条件</div>
+        <div class="wiz-arrow">›</div>
+        <div class="wiz-step" id="wiz-step-1" onclick="wizGoStep(1)"><div class="wiz-step-num">2</div>チーム入力</div>
+        <div class="wiz-arrow">›</div>
+        <div class="wiz-step" id="wiz-step-2" onclick="wizGoStep(2)"><div class="wiz-step-num">3</div>形式提案</div>
+        <div class="wiz-arrow">›</div>
+        <div class="wiz-step" id="wiz-step-3" onclick="wizGoStep(3)"><div class="wiz-step-num">4</div>グループ分け</div>
+        <div class="wiz-arrow">›</div>
+        <div class="wiz-step" id="wiz-step-4" onclick="wizGoStep(4)"><div class="wiz-step-num">5</div>スケジュール</div>
+        <div class="wiz-arrow">›</div>
+        <div class="wiz-step" id="wiz-step-5" onclick="wizGoStep(5)"><div class="wiz-step-num">6</div>審判割当</div>
+        <div class="wiz-arrow">›</div>
+        <div class="wiz-step" id="wiz-step-6" onclick="wizGoStep(6)"><div class="wiz-step-num">7</div>確定・出力</div>
+      </div>
+
+      <!-- STEP 0: 基本条件 -->
+      <div class="wiz-panel active" id="wiz-panel-0">
+        <div class="section-card">
+          <h3>🏟️ 大会基本条件</h3>
+          <div class="form-grid">
+            <div class="form-group">
+              <label>カテゴリー</label>
+              <select id="wz-category"></select>
+            </div>
+            <div class="form-group">
+              <label>参加チーム数</label>
+              <input type="number" id="wz-team-count" min="2" max="128" value="16" oninput="wizUpdateTeamCount()">
+            </div>
+            <div class="form-group">
+              <label>コート数</label>
+              <input type="number" id="wz-courts" min="1" max="20" value="4">
+            </div>
+            <div class="form-group">
+              <label>最低保証試合数</label>
+              <select id="wz-min-games">
+                <option value="2">2試合</option>
+                <option value="3" selected>3試合</option>
+                <option value="4">4試合</option>
+                <option value="5">5試合</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>大会開始時間</label>
+              <input type="time" id="wz-start" value="09:00">
+            </div>
+            <div class="form-group">
+              <label>大会終了時間</label>
+              <input type="time" id="wz-end" value="16:00">
+            </div>
+            <div class="form-group">
+              <label>試合時間（分）</label>
+              <input type="number" id="wz-match-dur" min="5" max="90" value="15">
+            </div>
+            <div class="form-group">
+              <label>ハーフタイム（分）</label>
+              <input type="number" id="wz-half" min="0" max="20" value="5">
+            </div>
+            <div class="form-group">
+              <label>試合間隔（分）</label>
+              <input type="number" id="wz-interval" min="0" max="30" value="5">
+            </div>
+            <div class="form-group">
+              <label>審判形式</label>
+              <select id="wz-ref-type">
+                <option value="team">チーム審判制</option>
+                <option value="staff">本部審判制</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>大会形式選択</label>
+              <select id="wz-format-mode">
+                <option value="auto">🤖 自動提案</option>
+                <option value="manual">手動選択</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div class="wiz-nav">
+          <div></div>
+          <button class="btn btn-primary" onclick="wizStep0Next()">次へ：チーム入力 →</button>
+        </div>
+      </div>
+
+      <!-- STEP 1: チーム入力 -->
+      <div class="wiz-panel" id="wiz-panel-1">
+        <div class="section-card">
+          <h3>🏃 チーム情報入力</h3>
+          <div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+            <button class="btn btn-secondary btn-sm" onclick="wizImportTeams()">📥 登録済チームを取込</button>
+            <button class="btn btn-secondary btn-sm" onclick="wizFillSampleTeams()">✨ サンプル入力</button>
+          </div>
+          <div style="overflow-x:auto">
+            <div style="display:grid;grid-template-columns:40px 1fr 100px 110px 110px 90px;gap:6px;padding:4px 0;font-size:10px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:0.06em;min-width:500px">
+              <span>#</span><span>チーム名</span><span>地域</span><span>所属クラブ</span><span>前年度順位</span><span>シード</span>
+            </div>
+            <div id="wz-team-inputs"></div>
+          </div>
+        </div>
+        <div class="wiz-nav">
+          <button class="btn btn-secondary" onclick="wizGoStep(0)">← 戻る</button>
+          <button class="btn btn-primary" onclick="wizStep1Next()">次へ：形式提案 →</button>
+        </div>
+      </div>
+
+      <!-- STEP 2: 形式提案 -->
+      <div class="wiz-panel" id="wiz-panel-2">
+        <div id="wz-diag-box" style="margin-bottom:16px"></div>
+        <div style="font-size:15px;font-weight:700;margin-bottom:14px">📋 大会形式の提案</div>
+        <div id="wz-proposals" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px;margin-bottom:16px"></div>
+        <div class="wiz-nav">
+          <button class="btn btn-secondary" onclick="wizGoStep(1)">← 戻る</button>
+          <button class="btn btn-primary" id="wz-next2" onclick="wizStep2Next()" disabled>次へ：グループ分け →</button>
+        </div>
+      </div>
+
+      <!-- STEP 3: グループ分け -->
+      <div class="wiz-panel" id="wiz-panel-3">
+        <div class="page-header" style="margin-bottom:16px">
+          <div style="font-size:15px;font-weight:700" id="wz-groups-title">グループ分け</div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-secondary btn-sm" onclick="wizAutoGroup()">🔀 自動再分け</button>
+            <button class="btn btn-secondary btn-sm" onclick="wizShuffleGroup()">🎲 シャッフル</button>
+          </div>
+        </div>
+        <div id="wz-groups-container" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px"></div>
+        <div class="wiz-nav">
+          <button class="btn btn-secondary" onclick="wizGoStep(2)">← 戻る</button>
+          <button class="btn btn-primary" onclick="wizStep3Next()">次へ：スケジュール生成 →</button>
+        </div>
+      </div>
+
+      <!-- STEP 4: スケジュール -->
+      <div class="wiz-panel" id="wiz-panel-4">
+        <div class="page-header" style="margin-bottom:12px">
+          <div style="font-size:15px;font-weight:700">📅 試合スケジュール</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn btn-secondary btn-sm" onclick="wizRegenSchedule()">🔄 再生成</button>
+            <button class="btn btn-secondary btn-sm" onclick="wizAddMatchRow()">＋ 試合追加</button>
+          </div>
+        </div>
+        <div id="wz-schedule-stats" style="margin-bottom:12px"></div>
+        <div class="schedule-header">
+          <span>#</span><span>時間</span><span>コート</span><span>ホーム</span><span>アウェイ</span><span>グループ</span><span></span>
+        </div>
+        <div id="wz-schedule-list"></div>
+        <div class="wiz-nav">
+          <button class="btn btn-secondary" onclick="wizGoStep(3)">← 戻る</button>
+          <button class="btn btn-primary" onclick="wizStep4Next()">次へ：審判割当 →</button>
+        </div>
+      </div>
+
+      <!-- STEP 5: 審判割当 -->
+      <div class="wiz-panel" id="wiz-panel-5">
+        <div class="page-header" style="margin-bottom:12px">
+          <div style="font-size:15px;font-weight:700">🟨 審判割当</div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-secondary btn-sm" onclick="wizAutoAssignRefs()">🤖 自動割当</button>
+          </div>
+        </div>
+        <div class="ref-header">
+          <span>#</span><span>時間/コート</span><span>対戦カード</span><span>主審</span><span>副審1</span><span>副審2</span>
+        </div>
+        <div id="wz-ref-list"></div>
+        <div class="wiz-nav">
+          <button class="btn btn-secondary" onclick="wizGoStep(4)">← 戻る</button>
+          <button class="btn btn-primary" onclick="wizStep5Next()">次へ：確定・出力 →</button>
+        </div>
+      </div>
+
+      <!-- STEP 6: 確定・出力 -->
+      <div class="wiz-panel" id="wiz-panel-6">
+        <div class="section-card">
+          <h3>✅ 大会設定 確定サマリー</h3>
+          <div id="wz-summary"></div>
+        </div>
+        <div class="output-btn-row">
+          <button class="btn btn-primary" onclick="wizApplyToSystem()">⚡ 試合管理へ一括登録</button>
+          <button class="btn btn-secondary" onclick="wizPrintSchedule()">🖨️ スケジュール印刷</button>
+          <button class="btn btn-secondary" onclick="wizExportCSV()">📥 CSV出力</button>
+        </div>
+        <div id="wz-final-preview"></div>
+        <div class="wiz-nav">
+          <button class="btn btn-secondary" onclick="wizGoStep(5)">← 戻る</button>
+          <button class="btn btn-success" onclick="wizApplyToSystem()">✅ 試合管理へ登録して完了</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== SETTINGS ===== -->
+    <div id="screen-settings" class="screen">
+      <div class="page-header">
+        <div class="page-title">⚙️ 設定</div>
+        <div class="page-actions">
+          <button class="btn btn-primary" onclick="saveSettings()">💾 保存</button>
+        </div>
+      </div>
+      <div class="settings-section">
+        <h3>大会情報</h3>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>大会名</label>
+            <input type="text" id="set-name" placeholder="例：第15回 ○○フットボールフェスタ">
+          </div>
+          <div class="form-group">
+            <label>開催日</label>
+            <input type="date" id="set-date">
+          </div>
+          <div class="form-group full">
+            <label>会場</label>
+            <input type="text" id="set-venue" placeholder="例：○○市立総合運動公園">
+          </div>
+          <div class="form-group">
+            <label>参加費（円）</label>
+            <input type="number" id="set-fee" placeholder="例：5000">
+          </div>
+          <div class="form-group">
+            <label>コート数</label>
+            <input type="number" id="set-courts" placeholder="例：4" min="1" max="20">
+          </div>
+          <div class="form-group full">
+            <label>カテゴリー（カンマ区切り）</label>
+            <input type="text" id="set-cats" placeholder="例：U-8,U-10,U-12,U-15">
+          </div>
+        </div>
+      </div>
+      <div class="settings-section">
+        <h3>JSONBin クラウド設定</h3>
+        <div class="alert alert-info">
+          <span>ℹ️</span>
+          <div>JSONBin（jsonbin.io）に無料登録し、APIキーとBIN IDを取得して入力してください。データはJSONBinにクラウド保存されます。</div>
+        </div>
+        <div class="form-grid">
+          <div class="form-group full">
+            <label>JSONBin API Key（$2a$10$...）</label>
+            <input type="text" id="set-apikey" placeholder="$2a$10$xxxx...">
+          </div>
+          <div class="form-group full">
+            <label>BIN ID</label>
+            <input type="text" id="set-binid" placeholder="6xxxxxxxxxxxxxxxxxxxxxxx">
+          </div>
+        </div>
+        <button class="btn btn-secondary" style="margin-top:10px" onclick="testConnection()">🔗 接続テスト</button>
+        <button class="btn btn-secondary" style="margin-top:10px;margin-left:8px" onclick="createNewBin()">🆕 新規BIN作成</button>
+      </div>
+      <div class="settings-section">
+        <h3>データ管理</h3>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn btn-secondary" onclick="exportAllData()">📤 全データ出力</button>
+          <button class="btn btn-secondary" onclick="importData()">📥 データ取込</button>
+          <input type="file" id="import-input" accept=".json" style="display:none" onchange="handleImport(event)">
+          <button class="btn btn-danger" onclick="confirmClear()">🗑️ データ初期化</button>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- ===== MODALS ===== -->
+<!-- Team Modal -->
+<div class="modal-overlay" id="team-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="team-modal-title">チーム登録</div>
+      <button class="modal-close" onclick="closeModal('team-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group full">
+          <label>チーム名 *</label>
+          <input type="text" id="f-team-name" placeholder="例：FC ○○">
+        </div>
+        <div class="form-group">
+          <label>カテゴリー *</label>
+          <select id="f-team-cat"></select>
+        </div>
+        <div class="form-group">
+          <label>申込日</label>
+          <input type="date" id="f-team-date">
+        </div>
+        <div class="form-group">
+          <label>担当者名 *</label>
+          <input type="text" id="f-team-contact" placeholder="山田 太郎">
+        </div>
+        <div class="form-group">
+          <label>電話番号</label>
+          <input type="tel" id="f-team-phone" placeholder="090-0000-0000">
+        </div>
+        <div class="form-group full">
+          <label>メールアドレス</label>
+          <input type="email" id="f-team-email" placeholder="example@email.com">
+        </div>
+        <div class="form-group">
+          <label>入金状況</label>
+          <select id="f-team-paid">
+            <option value="unpaid">未入金</option>
+            <option value="paid">入金済</option>
+            <option value="partial">一部入金</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>入金日</label>
+          <input type="date" id="f-team-paiddate">
+        </div>
+        <div class="form-group full">
+          <label>メモ</label>
+          <textarea id="f-team-note" rows="2" placeholder="備考など"></textarea>
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('team-modal')">キャンセル</button>
+      <button class="btn btn-primary" onclick="saveTeam()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Match Modal -->
+<div class="modal-overlay" id="match-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title" id="match-modal-title">試合追加</div>
+      <button class="modal-close" onclick="closeModal('match-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="form-grid">
+        <div class="form-group">
+          <label>試合番号 *</label>
+          <input type="text" id="f-match-num" placeholder="例：G01">
+        </div>
+        <div class="form-group">
+          <label>カテゴリー</label>
+          <select id="f-match-cat"></select>
+        </div>
+        <div class="form-group">
+          <label>コート *</label>
+          <select id="f-match-court"></select>
+        </div>
+        <div class="form-group">
+          <label>キックオフ時間</label>
+          <input type="time" id="f-match-time">
+        </div>
+        <div class="form-group">
+          <label>ホームチーム *</label>
+          <select id="f-match-home"></select>
+        </div>
+        <div class="form-group">
+          <label>アウェイチーム *</label>
+          <select id="f-match-away"></select>
+        </div>
+        <div class="form-group">
+          <label>状態</label>
+          <select id="f-match-status">
+            <option value="scheduled">予定</option>
+            <option value="live">進行中</option>
+            <option value="done">終了</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>グループ名</label>
+          <input type="text" id="f-match-group" placeholder="例：Aグループ">
+        </div>
+        <div class="form-group">
+          <label>ホーム スコア</label>
+          <input type="number" id="f-match-score-home" min="0" value="0">
+        </div>
+        <div class="form-group">
+          <label>アウェイ スコア</label>
+          <input type="number" id="f-match-score-away" min="0" value="0">
+        </div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('match-modal')">キャンセル</button>
+      <button class="btn btn-primary" onclick="saveMatch()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Referee Modal -->
+<div class="modal-overlay" id="ref-modal">
+  <div class="modal">
+    <div class="modal-header">
+      <div class="modal-title">審判割当</div>
+      <button class="modal-close" onclick="closeModal('ref-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="ref-match-info" style="background:var(--bg3);border-radius:var(--radius-sm);padding:12px;margin-bottom:14px;font-size:13px;color:var(--text2)"></div>
+      <div class="form-group" style="margin-bottom:12px">
+        <label>主審</label>
+        <input type="text" id="f-ref-main" placeholder="審判氏名">
+      </div>
+      <div class="form-group" style="margin-bottom:12px">
+        <label>副審1</label>
+        <input type="text" id="f-ref-sub1" placeholder="審判氏名">
+      </div>
+      <div class="form-group">
+        <label>副審2</label>
+        <input type="text" id="f-ref-sub2" placeholder="審判氏名">
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('ref-modal')">キャンセル</button>
+      <button class="btn btn-primary" onclick="saveReferee()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Score Quick Modal -->
+<div class="modal-overlay" id="score-modal">
+  <div class="modal" style="max-width:360px">
+    <div class="modal-header">
+      <div class="modal-title">結果入力</div>
+      <button class="modal-close" onclick="closeModal('score-modal')">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="score-match-info" style="text-align:center;font-size:14px;font-weight:700;margin-bottom:16px"></div>
+      <div style="display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center">
+        <div class="form-group">
+          <label style="text-align:center" id="score-home-label">ホーム</label>
+          <input type="number" id="f-score-home" min="0" value="0" style="text-align:center;font-size:24px;font-family:'Space Mono',monospace">
+        </div>
+        <div style="font-size:20px;color:var(--text3);padding-top:18px">-</div>
+        <div class="form-group">
+          <label style="text-align:center" id="score-away-label">アウェイ</label>
+          <input type="number" id="f-score-away" min="0" value="0" style="text-align:center;font-size:24px;font-family:'Space Mono',monospace">
+        </div>
+      </div>
+      <div class="form-group" style="margin-top:14px">
+        <label>状態</label>
+        <select id="f-score-status">
+          <option value="scheduled">予定</option>
+          <option value="live">進行中</option>
+          <option value="done">終了</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal('score-modal')">キャンセル</button>
+      <button class="btn btn-primary" onclick="saveScore()">保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- Confirm Dialog -->
+<div class="confirm-overlay" id="confirm-overlay">
+  <div class="confirm-box">
+    <h3 id="confirm-title">確認</h3>
+    <p id="confirm-message">よろしいですか？</p>
+    <div class="confirm-btns">
+      <button class="btn btn-secondary" onclick="closeConfirm()">キャンセル</button>
+      <button class="btn btn-danger" id="confirm-ok-btn">削除</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div id="toast-container"></div>
+
+<script>
+// ============================================================
+// STATE
+// ============================================================
+let state = {
+  settings: {
+    name: 'Tournament Manager',
+    date: '',
+    venue: '',
+    fee: 5000,
+    courts: 4,
+    categories: ['U-8','U-10','U-12'],
+    apiKey: '',
+    binId: ''
+  },
+  teams: [],
+  matches: [],
+  emergencies: [],
+  photos: []
+};
+
+let editingTeamId = null;
+let editingMatchId = null;
+let editingRefMatchId = null;
+let editingScoreMatchId = null;
+let confirmCallback = null;
+let autoSaveTimer = null;
+let isSaving = false;
+
+// ============================================================
+// STORAGE / JSONBIN
+// ============================================================
+const LSKEY = 'tm_data';
+
+function loadLocal() {
+  try {
+    const s = localStorage.getItem(LSKEY);
+    if (s) {
+      const d = JSON.parse(s);
+      state = { ...state, ...d };
+    }
+  } catch(e) {}
+}
+
+function saveLocal() {
+  try {
+    localStorage.setItem(LSKEY, JSON.stringify(state));
+  } catch(e) {}
+}
+
+async function loadCloud() {
+  const { apiKey, binId } = state.settings;
+  if (!apiKey || !binId) return;
+  setSyncStatus('syncing', '読込中...');
+  try {
+    const res = await fetch(`https://api.jsonbin.io/v3/b/${binId}/latest`, {
+      headers: { 'X-Master-Key': apiKey }
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (data.record) {
+      state = { ...state, ...data.record };
+      saveLocal();
+      refreshAll();
+      setSyncStatus('ok', '同期済');
+    }
+  } catch(e) {
+    setSyncStatus('error', 'エラー');
+    showToast('クラウド読込失敗: ' + e.message, 'error');
+  }
+}
+
+async function saveCloud() {
+  const { apiKey, binId } = state.settings;
+  if (!apiKey || !binId) { saveLocal(); return; }
+  if (isSaving) return;
+  isSaving = true;
+  setSyncStatus('syncing', '保存中...');
+  try {
+    const res = await fetch(`https://api.jsonbin.io/v3/b/${binId}`, {
+      method: 'PUT',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Master-Key': apiKey
+      },
+      body: JSON.stringify(state)
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    saveLocal();
+    setSyncStatus('ok', '保存済');
+  } catch(e) {
+    setSyncStatus('error', 'エラー');
+    showToast('保存失敗: ' + e.message, 'error');
+    saveLocal();
+  } finally {
+    isSaving = false;
+  }
+}
+
+function scheduleSave() {
+  saveLocal();
+  clearTimeout(autoSaveTimer);
+  autoSaveTimer = setTimeout(() => saveCloud(), 2000);
+}
+
+function setSyncStatus(type, text) {
+  const dot = document.getElementById('sync-dot');
+  const t = document.getElementById('sync-text');
+  dot.className = 'sync-dot' + (type !== 'ok' ? ' ' + type : '');
+  t.textContent = text;
+}
+
+async function testConnection() {
+  const k = document.getElementById('set-apikey').value.trim();
+  const b = document.getElementById('set-binid').value.trim();
+  if (!k || !b) { showToast('APIキーとBIN IDを入力してください', 'warn'); return; }
+  try {
+    const res = await fetch(`https://api.jsonbin.io/v3/b/${b}/latest`, {
+      headers: { 'X-Master-Key': k }
+    });
+    if (res.ok) {
+      showToast('✅ 接続成功！', 'success');
+    } else {
+      showToast(`接続失敗: HTTP ${res.status}`, 'error');
+    }
+  } catch(e) {
+    showToast('接続エラー: ' + e.message, 'error');
+  }
+}
+
+async function createNewBin() {
+  const k = document.getElementById('set-apikey').value.trim();
+  if (!k) { showToast('APIキーを入力してください', 'warn'); return; }
+  try {
+    const res = await fetch('https://api.jsonbin.io/v3/b', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Master-Key': k,
+        'X-Bin-Name': state.settings.name || 'TournamentManager'
+      },
+      body: JSON.stringify(state)
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const d = await res.json();
+    document.getElementById('set-binid').value = d.metadata.id;
+    showToast('✅ BIN作成完了！BIN IDが設定されました', 'success');
+  } catch(e) {
+    showToast('BIN作成失敗: ' + e.message, 'error');
+  }
+}
+
+// ============================================================
+// NAVIGATION
+// ============================================================
+function showScreen(id) {
+  document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+  document.getElementById('screen-' + id).classList.add('active');
+  const backBtn = document.getElementById('back-btn');
+  backBtn.classList.toggle('visible', id !== 'home');
+  // Render
+  switch(id) {
+    case 'teams': renderTeams(); break;
+    case 'payment': renderPayment(); break;
+    case 'matches': renderMatches(); populateMatchFilters(); break;
+    case 'referee': renderReferee(); break;
+    case 'emergency': renderEmergency(); break;
+    case 'hq': renderHQ(); break;
+    case 'photos': renderPhotos(); break;
+    case 'settings': renderSettings(); break;
+    case 'wizard': initWizard(); break;
+  }
+}
+
+function goHome() {
+  showScreen('home');
+  updateHomeBadges();
+}
+
+function refreshAll() {
+  updateHomeBadges();
+  const active = document.querySelector('.screen.active');
+  if (active) {
+    const id = active.id.replace('screen-','');
+    if (id !== 'home') showScreen(id);
+  }
+}
+
+// ============================================================
+// HOME BADGES
+// ============================================================
+function updateHomeBadges() {
+  document.getElementById('badge-teams').textContent = state.teams.length;
+  const unpaid = state.teams.filter(t => t.paid === 'unpaid').length;
+  document.getElementById('badge-unpaid').textContent = unpaid;
+  document.getElementById('badge-matches').textContent = state.matches.length;
+  document.getElementById('badge-emg').textContent = state.emergencies.length;
+  document.getElementById('topbar-name').textContent = state.settings.name || 'Tournament Manager';
+  document.getElementById('home-title').textContent = state.settings.name || '大会運営システム';
+  if (state.settings.date || state.settings.venue) {
+    document.getElementById('home-subtitle').textContent =
+      [state.settings.date, state.settings.venue].filter(Boolean).join(' ｜ ');
+  }
+}
+
+// ============================================================
+// TEAMS
+// ============================================================
+function getCategories() {
+  return (state.settings.categories || ['U-8','U-10','U-12']);
+}
+
+function openTeamModal(id = null) {
+  editingTeamId = id;
+  document.getElementById('team-modal-title').textContent = id ? 'チーム編集' : 'チーム登録';
+  const cats = getCategories();
+  const catSel = document.getElementById('f-team-cat');
+  catSel.innerHTML = cats.map(c => `<option value="${c}">${c}</option>`).join('');
+  if (id) {
+    const t = state.teams.find(x => x.id === id);
+    if (!t) return;
+    document.getElementById('f-team-name').value = t.name;
+    catSel.value = t.category;
+    document.getElementById('f-team-date').value = t.date || '';
+    document.getElementById('f-team-contact').value = t.contact || '';
+    document.getElementById('f-team-phone').value = t.phone || '';
+    document.getElementById('f-team-email').value = t.email || '';
+    document.getElementById('f-team-paid').value = t.paid || 'unpaid';
+    document.getElementById('f-team-paiddate').value = t.paidDate || '';
+    document.getElementById('f-team-note').value = t.note || '';
+  } else {
+    document.getElementById('f-team-name').value = '';
+    document.getElementById('f-team-date').value = new Date().toISOString().split('T')[0];
+    document.getElementById('f-team-contact').value = '';
+    document.getElementById('f-team-phone').value = '';
+    document.getElementById('f-team-email').value = '';
+    document.getElementById('f-team-paid').value = 'unpaid';
+    document.getElementById('f-team-paiddate').value = '';
+    document.getElementById('f-team-note').value = '';
+  }
+  openModal('team-modal');
+}
+
+function saveTeam() {
+  const name = document.getElementById('f-team-name').value.trim();
+  const contact = document.getElementById('f-team-contact').value.trim();
+  if (!name) { showToast('チーム名を入力してください', 'warn'); return; }
+  const team = {
+    id: editingTeamId || uid(),
+    name,
+    category: document.getElementById('f-team-cat').value,
+    date: document.getElementById('f-team-date').value,
+    contact,
+    phone: document.getElementById('f-team-phone').value.trim(),
+    email: document.getElementById('f-team-email').value.trim(),
+    paid: document.getElementById('f-team-paid').value,
+    paidDate: document.getElementById('f-team-paiddate').value,
+    note: document.getElementById('f-team-note').value.trim()
+  };
+  if (editingTeamId) {
+    const idx = state.teams.findIndex(t => t.id === editingTeamId);
+    state.teams[idx] = team;
+    showToast('チーム情報を更新しました', 'success');
+  } else {
+    state.teams.push(team);
+    showToast('チームを登録しました', 'success');
+  }
+  closeModal('team-modal');
+  renderTeams();
+  updateHomeBadges();
+  scheduleSave();
+}
+
+function deleteTeam(id) {
+  showConfirm('チーム削除', 'このチームを削除しますか？', () => {
+    state.teams = state.teams.filter(t => t.id !== id);
+    renderTeams();
+    updateHomeBadges();
+    scheduleSave();
+    showToast('チームを削除しました');
+  });
+}
+
+function renderTeams() {
+  const search = document.getElementById('team-search').value.toLowerCase();
+  const catF = document.getElementById('team-cat-filter').value;
+  const paidF = document.getElementById('team-paid-filter').value;
+
+  // Populate cat filter
+  const cats = getCategories();
+  const catSel = document.getElementById('team-cat-filter');
+  const curCat = catSel.value;
+  catSel.innerHTML = '<option value="">全カテゴリー</option>' + cats.map(c => `<option value="${c}">${c}</option>`).join('');
+  catSel.value = curCat;
+
+  let teams = state.teams.filter(t => {
+    const match = !search || t.name.toLowerCase().includes(search) || (t.contact||'').toLowerCase().includes(search);
+    const catMatch = !catF || t.category === catF;
+    const paidMatch = !paidF || t.paid === paidF;
+    return match && catMatch && paidMatch;
+  });
+
+  const tbody = document.getElementById('teams-tbody');
+  const empty = document.getElementById('teams-empty');
+  if (teams.length === 0) {
+    tbody.innerHTML = '';
+    empty.style.display = '';
+    document.querySelector('.table-wrap') && (document.querySelector('#screen-teams .table-wrap').style.display = 'none');
+  } else {
+    empty.style.display = 'none';
+    document.querySelector('#screen-teams .table-wrap').style.display = '';
+    tbody.innerHTML = teams.map((t, i) => `
+      <tr>
+        <td style="color:var(--text3)">${i+1}</td>
+        <td style="font-weight:600">${esc(t.name)}</td>
+        <td>${badgeCat(t.category)}</td>
+        <td>${esc(t.contact||'—')}</td>
+        <td style="font-size:12px">${esc(t.phone||'—')}</td>
+        <td style="font-size:12px;color:var(--text2)">${t.date||'—'}</td>
+        <td>${paidBadge(t.paid)}</td>
+        <td>
+          <div class="td-actions">
+            <button class="btn btn-secondary btn-sm" onclick="openTeamModal('${t.id}')">編集</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteTeam('${t.id}')">削除</button>
+          </div>
+        </td>
+      </tr>
+    `).join('');
+  }
+
+  // Stats
+  const total = state.teams.length;
+  const paid = state.teams.filter(t => t.paid === 'paid').length;
+  const unpaid = state.teams.filter(t => t.paid === 'unpaid').length;
+  const catCount = {};
+  state.teams.forEach(t => { catCount[t.category] = (catCount[t.category]||0)+1; });
+  const catStr = Object.entries(catCount).map(([k,v])=>`${k}:${v}`).join(' / ');
+  document.getElementById('team-stats-row').innerHTML = `
+    <div class="stat-card"><div class="stat-label">登録チーム数</div><div class="stat-value blue">${total}</div></div>
+    <div class="stat-card"><div class="stat-label">入金済</div><div class="stat-value green">${paid}</div></div>
+    <div class="stat-card"><div class="stat-label">未入金</div><div class="stat-value red">${unpaid}</div></div>
+    <div class="stat-card"><div class="stat-label">カテゴリー別</div><div style="font-size:12px;color:var(--text2);margin-top:4px">${catStr||'—'}</div></div>
+  `;
+}
+
+function paidBadge(p) {
+  if (p === 'paid') return '<span class="badge badge-green">入金済</span>';
+  if (p === 'partial') return '<span class="badge badge-orange">一部</span>';
+  return '<span class="badge badge-red">未入金</span>';
+}
+
+function badgeCat(c) {
+  return `<span class="badge badge-blue">${esc(c)}</span>`;
+}
+
+function exportCSV() {
+  const rows = [['チーム名','カテゴリー','担当者','電話番号','メール','申込日','入金状況','入金日','メモ']];
+  state.teams.forEach(t => rows.push([
+    t.name, t.category, t.contact||'', t.phone||'', t.email||'',
+    t.date||'', t.paid==='paid'?'入金済':t.paid==='partial'?'一部入金':'未入金',
+    t.paidDate||'', t.note||''
+  ]));
+  const csv = rows.map(r => r.map(v => `"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `teams_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+  showToast('CSVを出力しました', 'success');
+}
+
+// ============================================================
+// PAYMENT
+// ============================================================
+function renderPayment() {
+  const fee = Number(state.settings.fee) || 5000;
+  const filter = document.getElementById('pay-filter').value;
+  let teams = state.teams;
+  if (filter) teams = teams.filter(t => t.paid === filter);
+
+  const total = state.teams.length;
+  const paidCount = state.teams.filter(t => t.paid === 'paid').length;
+  const unpaidCount = state.teams.filter(t => t.paid === 'unpaid').length;
+  const totalAmount = total * fee;
+  const paidAmount = paidCount * fee;
+  const pct = total > 0 ? Math.round(paidCount / total * 100) : 0;
+
+  document.getElementById('pay-stats-row').innerHTML = `
+    <div class="stat-card"><div class="stat-label">合計参加費</div><div class="stat-value blue">¥${totalAmount.toLocaleString()}</div></div>
+    <div class="stat-card"><div class="stat-label">入金済合計</div><div class="stat-value green">¥${paidAmount.toLocaleString()}</div></div>
+    <div class="stat-card"><div class="stat-label">未収合計</div><div class="stat-value red">¥${((total-paidCount)*fee).toLocaleString()}</div></div>
+    <div class="stat-card"><div class="stat-label">入金率</div><div class="stat-value orange">${pct}%</div></div>
+  `;
+  document.getElementById('pay-progress-fill').style.width = pct + '%';
+
+  const tbody = document.getElementById('payment-tbody');
+  tbody.innerHTML = teams.map(t => `
+    <tr>
+      <td style="font-weight:600">${esc(t.name)}</td>
+      <td>${badgeCat(t.category)}</td>
+      <td class="payment-amount">¥${fee.toLocaleString()}</td>
+      <td style="font-size:12px;color:var(--text2)">${t.paidDate||'—'}</td>
+      <td>${paidBadge(t.paid)}</td>
+      <td>
+        <div class="td-actions">
+          ${t.paid !== 'paid' ? `<button class="btn btn-success btn-sm" onclick="markPaid('${t.id}')">✓ 入金済</button>` : ''}
+          ${t.paid === 'paid' ? `<button class="btn btn-secondary btn-sm" onclick="markUnpaid('${t.id}')">取消</button>` : ''}
+        </div>
+      </td>
+    </tr>
+  `).join('');
+}
+
+function markPaid(id) {
+  const t = state.teams.find(x => x.id === id);
+  if (!t) return;
+  t.paid = 'paid';
+  t.paidDate = new Date().toISOString().split('T')[0];
+  renderPayment();
+  updateHomeBadges();
+  scheduleSave();
+  showToast(`${t.name} の入金を確認しました`, 'success');
+}
+
+function markUnpaid(id) {
+  const t = state.teams.find(x => x.id === id);
+  if (!t) return;
+  t.paid = 'unpaid';
+  t.paidDate = '';
+  renderPayment();
+  updateHomeBadges();
+  scheduleSave();
+  showToast(`${t.name} を未入金に戻しました`);
+}
+
+// ============================================================
+// MATCHES
+// ============================================================
+function getCourts() {
+  const n = Number(state.settings.courts) || 4;
+  return Array.from({length: n}, (_,i) => `コート${i+1}`);
+}
+
+function populateMatchFilters() {
+  const cats = getCategories();
+  const courts = getCourts();
+  ['match-cat-filter','standings-cat-filter'].forEach(id => {
+    const s = document.getElementById(id);
+    const v = s.value;
+    s.innerHTML = '<option value="">全カテゴリー</option>' + cats.map(c=>`<option value="${c}">${c}</option>`).join('');
+    s.value = v;
+  });
+  const cf = document.getElementById('match-court-filter');
+  const cv = cf.value;
+  cf.innerHTML = '<option value="">全コート</option>' + courts.map(c=>`<option value="${c}">${c}</option>`).join('');
+  cf.value = cv;
+  // Match modal selects
+  ['f-match-cat'].forEach(id => {
+    const s = document.getElementById(id);
+    if (s) s.innerHTML = cats.map(c=>`<option value="${c}">${c}</option>`).join('');
+  });
+  const courtSel = document.getElementById('f-match-court');
+  if (courtSel) courtSel.innerHTML = courts.map(c=>`<option value="${c}">${c}</option>`).join('');
+}
+
+function getTeamsByCategory(cat) {
+  return state.teams.filter(t => !cat || t.category === cat);
+}
+
+function openMatchModal(id = null) {
+  editingMatchId = id;
+  populateMatchFilters();
+  document.getElementById('match-modal-title').textContent = id ? '試合編集' : '試合追加';
+  if (id) {
+    const m = state.matches.find(x => x.id === id);
+    if (!m) return;
+    document.getElementById('f-match-num').value = m.num;
+    document.getElementById('f-match-cat').value = m.category;
+    populateTeamSelects(m.category, m.homeId, m.awayId);
+    document.getElementById('f-match-court').value = m.court;
+    document.getElementById('f-match-time').value = m.time||'';
+    document.getElementById('f-match-status').value = m.status||'scheduled';
+    document.getElementById('f-match-group').value = m.group||'';
+    document.getElementById('f-match-score-home').value = m.scoreHome||0;
+    document.getElementById('f-match-score-away').value = m.scoreAway||0;
+  } else {
+    const nextNum = 'G' + String(state.matches.length + 1).padStart(2,'0');
+    document.getElementById('f-match-num').value = nextNum;
+    document.getElementById('f-match-time').value = '';
+    document.getElementById('f-match-status').value = 'scheduled';
+    document.getElementById('f-match-group').value = '';
+    document.getElementById('f-match-score-home').value = 0;
+    document.getElementById('f-match-score-away').value = 0;
+    populateTeamSelects('', null, null);
+  }
+  openModal('match-modal');
+  document.getElementById('f-match-cat').addEventListener('change', function() {
+    populateTeamSelects(this.value, null, null);
+  }, { once: true });
+}
+
+function populateTeamSelects(cat, homeId, awayId) {
+  const teams = cat ? getTeamsByCategory(cat) : state.teams;
+  const opts = teams.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
+  const empty = '<option value="">— 選択 —</option>';
+  document.getElementById('f-match-home').innerHTML = empty + opts;
+  document.getElementById('f-match-away').innerHTML = empty + opts;
+  if (homeId) document.getElementById('f-match-home').value = homeId;
+  if (awayId) document.getElementById('f-match-away').value = awayId;
+}
+
+function saveMatch() {
+  const num = document.getElementById('f-match-num').value.trim();
+  const homeId = document.getElementById('f-match-home').value;
+  const awayId = document.getElementById('f-match-away').value;
+  if (!num) { showToast('試合番号を入力してください', 'warn'); return; }
+  if (!homeId || !awayId) { showToast('対戦チームを選択してください', 'warn'); return; }
+  if (homeId === awayId) { showToast('同じチームは対戦できません', 'warn'); return; }
+
+  const match = {
+    id: editingMatchId || uid(),
+    num,
+    category: document.getElementById('f-match-cat').value,
+    court: document.getElementById('f-match-court').value,
+    time: document.getElementById('f-match-time').value,
+    homeId,
+    awayId,
+    status: document.getElementById('f-match-status').value,
+    group: document.getElementById('f-match-group').value.trim(),
+    scoreHome: Number(document.getElementById('f-match-score-home').value)||0,
+    scoreAway: Number(document.getElementById('f-match-score-away').value)||0,
+    referee: editingMatchId ? (state.matches.find(m=>m.id===editingMatchId)||{}).referee || {} : {}
+  };
+  if (editingMatchId) {
+    const idx = state.matches.findIndex(m => m.id === editingMatchId);
+    state.matches[idx] = { ...state.matches[idx], ...match };
+    showToast('試合情報を更新しました', 'success');
+  } else {
+    state.matches.push(match);
+    showToast('試合を追加しました', 'success');
+  }
+  closeModal('match-modal');
+  renderMatches();
+  updateHomeBadges();
+  scheduleSave();
+}
+
+function deleteMatch(id) {
+  showConfirm('試合削除', 'この試合を削除しますか？', () => {
+    state.matches = state.matches.filter(m => m.id !== id);
+    renderMatches();
+    updateHomeBadges();
+    scheduleSave();
+    showToast('試合を削除しました');
+  });
+}
+
+function openScoreModal(id) {
+  editingScoreMatchId = id;
+  const m = state.matches.find(x => x.id === id);
+  if (!m) return;
+  const home = state.teams.find(t => t.id === m.homeId);
+  const away = state.teams.find(t => t.id === m.awayId);
+  document.getElementById('score-match-info').textContent = `${m.num} — ${m.court} ${m.time||''}`;
+  document.getElementById('score-home-label').textContent = home ? home.name : 'ホーム';
+  document.getElementById('score-away-label').textContent = away ? away.name : 'アウェイ';
+  document.getElementById('f-score-home').value = m.scoreHome || 0;
+  document.getElementById('f-score-away').value = m.scoreAway || 0;
+  document.getElementById('f-score-status').value = m.status || 'scheduled';
+  openModal('score-modal');
+}
+
+function saveScore() {
+  const m = state.matches.find(x => x.id === editingScoreMatchId);
+  if (!m) return;
+  m.scoreHome = Number(document.getElementById('f-score-home').value)||0;
+  m.scoreAway = Number(document.getElementById('f-score-away').value)||0;
+  m.status = document.getElementById('f-score-status').value;
+  closeModal('score-modal');
+  renderMatches();
+  scheduleSave();
+  showToast('結果を保存しました', 'success');
+}
+
+function renderMatches() {
+  const catF = document.getElementById('match-cat-filter').value;
+  const courtF = document.getElementById('match-court-filter').value;
+  const statusF = document.getElementById('match-status-filter').value;
+
+  let matches = state.matches.filter(m => {
+    return (!catF || m.category === catF) &&
+           (!courtF || m.court === courtF) &&
+           (!statusF || m.status === statusF);
+  }).sort((a,b) => (a.time||'99:99').localeCompare(b.time||'99:99'));
+
+  const container = document.getElementById('matches-list');
+  if (matches.length === 0) {
+    container.innerHTML = '<div class="empty-state"><div class="empty-icon">⚽</div><p>試合がありません</p></div>';
+    return;
+  }
+
+  container.innerHTML = matches.map(m => {
+    const home = state.teams.find(t => t.id === m.homeId);
+    const away = state.teams.find(t => t.id === m.awayId);
+    const statusLabel = m.status === 'live' ? '<span class="badge badge-green">● 進行中</span>'
+      : m.status === 'done' ? '<span class="badge badge-gray">終了</span>'
+      : '<span class="badge badge-blue">予定</span>';
+    return `
+      <div class="match-card ${m.status==='live'?'live':''} ${m.status==='done'?'done':''}">
+        <div class="match-top">
+          <div class="match-meta">${esc(m.num)} ｜ ${esc(m.court)} ｜ ${m.time||'—'} ｜ ${esc(m.category)} ${m.group?'｜ '+esc(m.group):''}</div>
+          <div style="display:flex;align-items:center;gap:8px">
+            ${statusLabel}
+            <button class="btn btn-secondary btn-sm" onclick="openMatchModal('${m.id}')">編集</button>
+            <button class="btn btn-danger btn-sm" onclick="deleteMatch('${m.id}')">削除</button>
+          </div>
+        </div>
+        <div class="match-teams">
+          <div class="match-team right">${esc(home?.name || '—')}</div>
+          <div class="match-score">
+            <span class="score-num ${m.status==='done'?'':'opacity:0.4'}">${m.status!=='scheduled'?m.scoreHome:'—'}</span>
+            <span class="score-sep">-</span>
+            <span class="score-num">${m.status!=='scheduled'?m.scoreAway:'—'}</span>
+          </div>
+          <div class="match-team">${esc(away?.name || '—')}</div>
+        </div>
+        <div style="text-align:center;margin-top:10px">
+          <button class="btn btn-secondary btn-sm" onclick="openScoreModal('${m.id}')">📝 結果入力</button>
+        </div>
+      </div>
+    `;
+  }).join('');
+}
+
+function switchMatchTab(tab, btn) {
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  document.getElementById('match-tab-list').style.display = tab === 'list' ? '' : 'none';
+  document.getElementById('match-tab-standings').style.display = tab === 'standings' ? '' : 'none';
+  if (tab === 'standings') {
+    populateMatchFilters();
+    renderStandings();
+  }
+}
+
+function renderStandings() {
+  const cat = document.getElementById('standings-cat-filter').value;
+  const container = document.getElementById('standings-table');
+  if (!cat) {
+    container.innerHTML = '<div class="empty-state"><div class="empty-icon">📊</div><p>カテゴリーを選択してください</p></div>';
+    return;
+  }
+  const teams = getTeamsByCategory(cat);
+  if (teams.length === 0) {
+    container.innerHTML = '<div class="empty-state"><p>チームがいません</p></div>';
+    return;
+  }
+  const done = state.matches.filter(m => m.status === 'done' && m.category === cat);
+  const stats = {};
+  teams.forEach(t => { stats[t.id] = { id: t.id, name: t.name, w:0, d:0, l:0, gf:0, ga:0, pts:0 }; });
+  done.forEach(m => {
+    if (!stats[m.homeId] || !stats[m.awayId]) return;
+    stats[m.homeId].gf += m.scoreHome; stats[m.homeId].ga += m.scoreAway;
+    stats[m.awayId].gf += m.scoreAway; stats[m.awayId].ga += m.scoreHome;
+    if (m.scoreHome > m.scoreAway) { stats[m.homeId].w++; stats[m.awayId].l++; stats[m.homeId].pts+=3; }
+    else if (m.scoreHome < m.scoreAway) { stats[m.awayId].w++; stats[m.homeId].l++; stats[m.awayId].pts+=3; }
+    else { stats[m.homeId].d++; stats[m.awayId].d++; stats[m.homeId].pts++; stats[m.awayId].pts++; }
+  });
+  const sorted = Object.values(stats).sort((a,b) => b.pts - a.pts || (b.gf-b.ga)-(a.gf-a.ga) || b.gf - a.gf);
+  container.innerHTML = `
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>順位</th><th>チーム</th><th>勝点</th>
+          <th>勝</th><th>分</th><th>負</th>
+          <th>得点</th><th>失点</th><th>得失差</th>
+        </tr></thead>
+        <tbody>${sorted.map((s,i) => `
+          <tr>
+            <td><span class="rank-num rank-${i+1}">${i+1}</span></td>
+            <td style="font-weight:600">${esc(s.name)}</td>
+            <td style="font-weight:700;font-family:'Space Mono',monospace">${s.pts}</td>
+            <td>${s.w}</td><td>${s.d}</td><td>${s.l}</td>
+            <td>${s.gf}</td><td>${s.ga}</td>
+            <td style="${s.gf-s.ga>0?'color:var(--green)':s.gf-s.ga<0?'color:var(--red)':''}">${s.gf-s.ga>0?'+':''}${s.gf-s.ga}</td>
+          </tr>
+        `).join('')}</tbody>
+      </table>
+    </div>`;
+}
+
+// ============================================================
+// REFEREE
+// ============================================================
+function renderReferee() {
+  const tbody = document.getElementById('referee-tbody');
+  const empty = document.getElementById('referee-empty');
+  const matches = [...state.matches].sort((a,b) => (a.time||'99:99').localeCompare(b.time||'99:99'));
+  if (matches.length === 0) {
+    tbody.innerHTML = '';
+    empty.style.display = '';
+    return;
+  }
+  empty.style.display = 'none';
+  tbody.innerHTML = matches.map(m => {
+    const home = state.teams.find(t => t.id === m.homeId);
+    const away = state.teams.find(t => t.id === m.awayId);
+    const r = m.referee || {};
+    return `
+      <tr>
+        <td style="font-weight:600">${esc(m.num)}</td>
+        <td style="font-size:12px;color:var(--text2)">${m.time||'—'}</td>
+        <td style="font-size:13px">${esc(home?.name||'—')} vs ${esc(away?.name||'—')}</td>
+        <td>${esc(r.main||'—')}</td>
+        <td>${esc(r.sub1||'—')}</td>
+        <td>${esc(r.sub2||'—')}</td>
+        <td>
+          <button class="btn btn-secondary btn-sm" onclick="openRefModal('${m.id}')">割当</button>
+        </td>
+      </tr>
+    `;
+  }).join('');
+}
+
+function openRefModal(matchId) {
+  editingRefMatchId = matchId;
+  const m = state.matches.find(x => x.id === matchId);
+  if (!m) return;
+  const home = state.teams.find(t => t.id === m.homeId);
+  const away = state.teams.find(t => t.id === m.awayId);
+  document.getElementById('ref-match-info').innerHTML =
+    `<strong>${m.num}</strong> ｜ ${m.court} ｜ ${m.time||'—'}<br>${home?.name||'—'} vs ${away?.name||'—'}`;
+  const r = m.referee || {};
+  document.getElementById('f-ref-main').value = r.main || '';
+  document.getElementById('f-ref-sub1').value = r.sub1 || '';
+  document.getElementById('f-ref-sub2').value = r.sub2 || '';
+  openModal('ref-modal');
+}
+
+function saveReferee() {
+  const m = state.matches.find(x => x.id === editingRefMatchId);
+  if (!m) return;
+  m.referee = {
+    main: document.getElementById('f-ref-main').value.trim(),
+    sub1: document.getElementById('f-ref-sub1').value.trim(),
+    sub2: document.getElementById('f-ref-sub2').value.trim()
+  };
+  closeModal('ref-modal');
+  renderReferee();
+  scheduleSave();
+  showToast('審判を割当しました', 'success');
+}
+
+// ============================================================
+// EMERGENCY
+// ============================================================
+let selectedEmgType = 'thunder';
+
+function selectEmgType(btn) {
+  document.querySelectorAll('.emg-type-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  selectedEmgType = btn.dataset.type;
+}
+
+function renderEmergency() {
+  // Cat select
+  const cats = getCategories();
+  const sel = document.getElementById('emg-cat-select');
+  sel.innerHTML = cats.map(c=>`<option value="${c}">${c}</option>`).join('');
+  document.getElementById('emg-target').addEventListener('change', function() {
+    document.getElementById('emg-cat-group').style.display = this.value === 'category' ? '' : 'none';
+  });
+
+  // Layout responsive
+  if (window.innerWidth < 768) {
+    document.getElementById('emg-layout').style.gridTemplateColumns = '1fr';
+  }
+
+  renderEmgHistory();
+}
+
+function sendEmergency() {
+  const title = document.getElementById('emg-title').value.trim();
+  const body = document.getElementById('emg-body').value.trim();
+  if (!title || !body) { showToast('タイトルと本文を入力してください', 'warn'); return; }
+  const target = document.getElementById('emg-target').value;
+  const cat = document.getElementById('emg-cat-select').value;
+  const typeMap = { thunder:'⚡ 雷', heatstroke:'🌡️ 熱中症', parking:'🅿️ 駐車場', venue:'📍 会場変更', other:'📢 その他' };
+  const emg = {
+    id: uid(),
+    type: selectedEmgType,
+    typeLabel: typeMap[selectedEmgType] || 'その他',
+    title,
+    body,
+    target,
+    cat: target === 'category' ? cat : null,
+    sentAt: new Date().toISOString()
+  };
+  state.emergencies.unshift(emg);
+  document.getElementById('emg-title').value = '';
+  document.getElementById('emg-body').value = '';
+  renderEmgHistory();
+  updateHomeBadges();
+  scheduleSave();
+  showToast('🚨 緊急連絡を送信しました', 'success');
+}
+
+function renderEmgHistory() {
+  const container = document.getElementById('emg-history');
+  if (state.emergencies.length === 0) {
+    container.innerHTML = '<div style="color:var(--text3);font-size:13px;text-align:center;padding:20px">履歴なし</div>';
+    return;
+  }
+  container.innerHTML = state.emergencies.map(e => {
+    const d = new Date(e.sentAt);
+    const ts = `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+    const targetLabel = e.target === 'all' ? '全チーム' : e.target === 'category' ? e.cat : '特定';
+    return `
+      <div class="emg-log-item">
+        <div class="emg-log-header">
+          <div style="display:flex;align-items:center;gap:8px">
+            <span class="badge badge-red">${esc(e.typeLabel)}</span>
+            <div class="emg-log-title">${esc(e.title)}</div>
+          </div>
+          <div class="emg-log-time">${ts}</div>
+        </div>
+        <div class="emg-log-body">${esc(e.body)}</div>
+        <div style="margin-top:6px;font-size:11px;color:var(--text3)">送信先: ${esc(targetLabel)}</div>
+      </div>
+    `;
+  }).join('');
+}
+
+// ============================================================
+// HQ
+// ============================================================
+function renderHQ() {
+  const sorted = [...state.matches].sort((a,b) => (a.time||'99:99').localeCompare(b.time||'99:99'));
+  const live = sorted.filter(m => m.status === 'live');
+  const next = sorted.filter(m => m.status === 'scheduled').slice(0, 3);
+  const total = sorted.length;
+  const doneCount = sorted.filter(m => m.status === 'done').length;
+
+  document.getElementById('hq-stats').innerHTML = `
+    <div class="stat-card"><div class="stat-label">総試合数</div><div class="stat-value blue">${total}</div></div>
+    <div class="stat-card"><div class="stat-label">進行中</div><div class="stat-value green">${live.length}</div></div>
+    <div class="stat-card"><div class="stat-label">終了</div><div class="stat-value">${doneCount}</div></div>
+    <div class="stat-card"><div class="stat-label">残り</div><div class="stat-value orange">${total-doneCount}</div></div>
+  `;
+
+  const liveEl = document.getElementById('hq-live');
+  liveEl.innerHTML = live.length === 0
+    ? '<div style="color:var(--text3);font-size:13px">進行中の試合なし</div>'
+    : live.map(m => hqMatchCard(m, 'current')).join('');
+
+  const nextEl = document.getElementById('hq-next');
+  nextEl.innerHTML = next.length === 0
+    ? '<div style="color:var(--text3);font-size:13px">予定の試合なし</div>'
+    : next.map(m => hqMatchCard(m, 'next')).join('');
+
+  document.getElementById('hq-all').innerHTML = sorted.map(m => hqMatchCard(m, '')).join('');
+}
+
+function hqMatchCard(m, cls) {
+  const home = state.teams.find(t => t.id === m.homeId);
+  const away = state.teams.find(t => t.id === m.awayId);
+  const statusLabel = m.status === 'live' ? '● 進行中' : m.status === 'done' ? '終了' : '予定';
+  const statusColor = m.status === 'live' ? 'var(--green)' : m.status === 'done' ? 'var(--text3)' : 'var(--accent)';
+  return `
+    <div class="hq-match ${cls}">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <div style="font-size:12px;color:var(--text2)">${esc(m.num)} | ${esc(m.court)} | ${m.time||'—'}</div>
+        <span style="font-size:11px;font-weight:700;color:${statusColor}">${statusLabel}</span>
+      </div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <div style="font-size:13px;font-weight:600;flex:1;text-align:right">${esc(home?.name||'—')}</div>
+        <div style="font-family:'Space Mono',monospace;font-size:16px;font-weight:700;color:var(--text2);white-space:nowrap">
+          ${m.status!=='scheduled'?m.scoreHome:'—'} - ${m.status!=='scheduled'?m.scoreAway:'—'}
+        </div>
+        <div style="font-size:13px;font-weight:600;flex:1">${esc(away?.name||'—')}</div>
+      </div>
+      <div style="display:flex;gap:8px;justify-content:center;margin-top:10px">
+        ${m.status==='scheduled'?`<button class="btn btn-success btn-sm" onclick="setMatchStatus('${m.id}','live')">▶ 試合開始</button>`:''}
+        ${m.status==='live'?`<button class="btn btn-secondary btn-sm" onclick="openScoreModal('${m.id}')">📝 結果入力</button><button class="btn btn-warn btn-sm" onclick="setMatchStatus('${m.id}','done')">■ 試合終了</button>`:''}
+        ${m.status==='done'?`<button class="btn btn-secondary btn-sm" onclick="openScoreModal('${m.id}')">✏️ 修正</button>`:''}
+      </div>
+    </div>
+  `;
+}
+
+function setMatchStatus(id, status) {
+  const m = state.matches.find(x => x.id === id);
+  if (!m) return;
+  m.status = status;
+  renderHQ();
+  scheduleSave();
+  showToast(status === 'live' ? '試合開始！' : '試合終了', status === 'live' ? 'success' : 'warn');
+}
+
+// ============================================================
+// PHOTOS
+// ============================================================
+function handlePhotoUpload(e) {
+  const files = Array.from(e.target.files);
+  files.forEach(file => {
+    const reader = new FileReader();
+    reader.onload = ev => {
+      state.photos.unshift({ id: uid(), name: file.name, data: ev.target.result, uploadedAt: new Date().toISOString() });
+      renderPhotos();
+      scheduleSave();
+    };
+    reader.readAsDataURL(file);
+  });
+  e.target.value = '';
+}
+
+function renderPhotos() {
+  const grid = document.getElementById('photo-grid');
+  const empty = document.getElementById('photo-empty');
+  if (state.photos.length === 0) {
+    grid.innerHTML = '';
+    empty.style.display = '';
+    return;
+  }
+  empty.style.display = 'none';
+  grid.innerHTML = state.photos.map(p => `
+    <div class="photo-item">
+      <img src="${p.data}" alt="${esc(p.name)}" loading="lazy">
+      <div class="photo-overlay">
+        <button class="btn btn-primary btn-sm" onclick="downloadPhoto('${p.id}')">⬇</button>
+        <button class="btn btn-danger btn-sm" onclick="deletePhoto('${p.id}')">✕</button>
+      </div>
+    </div>
+  `).join('');
+}
+
+function downloadPhoto(id) {
+  const p = state.photos.find(x => x.id === id);
+  if (!p) return;
+  const a = document.createElement('a');
+  a.href = p.data;
+  a.download = p.name;
+  a.click();
+}
+
+function deletePhoto(id) {
+  state.photos = state.photos.filter(p => p.id !== id);
+  renderPhotos();
+  scheduleSave();
+}
+
+function downloadAllPhotos() {
+  state.photos.forEach(p => downloadPhoto(p.id));
+}
+
+// ============================================================
+// SETTINGS
+// ============================================================
+function renderSettings() {
+  const s = state.settings;
+  document.getElementById('set-name').value = s.name || '';
+  document.getElementById('set-date').value = s.date || '';
+  document.getElementById('set-venue').value = s.venue || '';
+  document.getElementById('set-fee').value = s.fee || 5000;
+  document.getElementById('set-courts').value = s.courts || 4;
+  document.getElementById('set-cats').value = (s.categories||[]).join(',');
+  document.getElementById('set-apikey').value = s.apiKey || '';
+  document.getElementById('set-binid').value = s.binId || '';
+}
+
+function saveSettings() {
+  state.settings = {
+    ...state.settings,
+    name: document.getElementById('set-name').value.trim() || 'Tournament Manager',
+    date: document.getElementById('set-date').value,
+    venue: document.getElementById('set-venue').value.trim(),
+    fee: Number(document.getElementById('set-fee').value) || 5000,
+    courts: Number(document.getElementById('set-courts').value) || 4,
+    categories: document.getElementById('set-cats').value.split(',').map(s=>s.trim()).filter(Boolean),
+    apiKey: document.getElementById('set-apikey').value.trim(),
+    binId: document.getElementById('set-binid').value.trim()
+  };
+  updateHomeBadges();
+  scheduleSave();
+  showToast('設定を保存しました', 'success');
+}
+
+function exportAllData() {
+  const blob = new Blob([JSON.stringify(state, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `tournament_data_${new Date().toISOString().slice(0,10)}.json`;
+  a.click();
+  showToast('データをエクスポートしました', 'success');
+}
+
+function importData() { document.getElementById('import-input').click(); }
+
+function handleImport(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = ev => {
+    try {
+      const d = JSON.parse(ev.target.result);
+      showConfirm('データ取込', '現在のデータを上書きします。よろしいですか？', () => {
+        state = { ...state, ...d };
+        saveLocal();
+        refreshAll();
+        showToast('データを取込みました', 'success');
+      });
+    } catch(err) {
+      showToast('JSONファイルが無効です', 'error');
+    }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+}
+
+function confirmClear() {
+  showConfirm('データ初期化', '全データを削除します。この操作は取り消せません。', () => {
+    state.teams = [];
+    state.matches = [];
+    state.emergencies = [];
+    state.photos = [];
+    saveLocal();
+    refreshAll();
+    showToast('データを初期化しました');
+  });
+}
+
+// ============================================================
+// MODAL / CONFIRM
+// ============================================================
+function openModal(id) { document.getElementById(id).classList.add('open'); }
+function closeModal(id) { document.getElementById(id).classList.remove('open'); }
+
+function showConfirm(title, msg, cb) {
+  document.getElementById('confirm-title').textContent = title;
+  document.getElementById('confirm-message').textContent = msg;
+  confirmCallback = cb;
+  document.getElementById('confirm-overlay').classList.add('open');
+}
+
+function closeConfirm() {
+  document.getElementById('confirm-overlay').classList.remove('open');
+  confirmCallback = null;
+}
+
+document.getElementById('confirm-ok-btn').onclick = () => {
+  if (confirmCallback) confirmCallback();
+  closeConfirm();
+};
+
+// Close modals on overlay click
+document.querySelectorAll('.modal-overlay').forEach(overlay => {
+  overlay.addEventListener('click', e => { if (e.target === overlay) overlay.classList.remove('open'); });
+});
+
+// ============================================================
+// TOAST
+// ============================================================
+function showToast(msg, type = '') {
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  const icon = type === 'success' ? '✅' : type === 'error' ? '❌' : type === 'warn' ? '⚠️' : 'ℹ️';
+  el.innerHTML = `<span>${icon}</span><span>${msg}</span>`;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+// ============================================================
+// UTILS
+// ============================================================
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+function esc(str) {
+  if (!str) return '';
+  return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ============================================================
+// INIT
+// ============================================================
+async function init() {
+  loadLocal();
+  updateHomeBadges();
+
+  // Auto-load from cloud on startup
+  if (state.settings.apiKey && state.settings.binId) {
+    await loadCloud();
+  }
+
+  // Responsive
+  window.addEventListener('resize', () => {
+    const emgLayout = document.getElementById('emg-layout');
+    if (emgLayout) emgLayout.style.gridTemplateColumns = window.innerWidth < 768 ? '1fr' : '1fr 340px';
+    const hqGrid = document.getElementById('hq-grid');
+    if (hqGrid) hqGrid.style.gridTemplateColumns = window.innerWidth < 640 ? '1fr' : '1fr 1fr';
+  });
+}
+
+init();
+
+// ============================================================
+// ███████╗ WIZARD MODULE ██████████████████████████████████
+// ============================================================
+
+const WIZ = {
+  step: 0,
+  teams: [],         // [{name, region, club, prevRank, seed}]
+  condition: {},     // basic settings
+  selectedProposal: null,
+  groups: [],        // [[teamIdx,...],...]
+  schedule: [],      // [{num,time,court,homeIdx,awayIdx,group,phase}]
+  refs: [],          // [{matchNum,main,sub1,sub2}]
+};
+
+// ---- STEP NAVIGATION ----
+function initWizard() {
+  // populate category
+  const cats = getCategories();
+  const sel = document.getElementById('wz-category');
+  sel.innerHTML = cats.map(c=>`<option value="${c}">${c}</option>`).join('');
+  // pre-fill from settings
+  document.getElementById('wz-courts').value = state.settings.courts || 4;
+  wizGoStep(WIZ.step);
+  wizUpdateTeamCount();
+}
+
+function wizGoStep(n) {
+  // only allow going to already-reached steps
+  WIZ.step = n;
+  document.querySelectorAll('.wiz-panel').forEach((p,i) => p.classList.toggle('active', i===n));
+  document.querySelectorAll('[id^="wiz-step-"]').forEach((el,i) => {
+    el.classList.toggle('active', i===n);
+    el.classList.toggle('done', i<n);
+  });
+}
+
+function wizReset() {
+  Object.assign(WIZ, { step:0, teams:[], condition:{}, selectedProposal:null, groups:[], schedule:[], refs:[] });
+  initWizard();
+  showToast('ウィザードをリセットしました');
+}
+
+// ---- STEP 0 ----
+function wizStep0Next() {
+  const tc = parseInt(document.getElementById('wz-team-count').value);
+  if (isNaN(tc) || tc < 2) { showToast('チーム数は2以上を入力してください','warn'); return; }
+  WIZ.condition = {
+    category:    document.getElementById('wz-category').value,
+    teamCount:   tc,
+    courts:      parseInt(document.getElementById('wz-courts').value)||4,
+    minGames:    parseInt(document.getElementById('wz-min-games').value)||3,
+    startTime:   document.getElementById('wz-start').value||'09:00',
+    endTime:     document.getElementById('wz-end').value||'16:00',
+    matchDur:    parseInt(document.getElementById('wz-match-dur').value)||15,
+    halfTime:    parseInt(document.getElementById('wz-half').value)||5,
+    interval:    parseInt(document.getElementById('wz-interval').value)||5,
+    refType:     document.getElementById('wz-ref-type').value,
+    formatMode:  document.getElementById('wz-format-mode').value,
+  };
+  WIZ.condition.slotDur = WIZ.condition.matchDur + WIZ.condition.halfTime + WIZ.condition.interval;
+  wizUpdateTeamInputs();
+  wizGoStep(1);
+}
+
+function wizUpdateTeamCount() {
+  const n = parseInt(document.getElementById('wz-team-count').value)||0;
+  // just keep for display
+}
+
+function wizUpdateTeamInputs() {
+  const n = WIZ.condition.teamCount;
+  // preserve existing
+  while (WIZ.teams.length < n) WIZ.teams.push({name:'',region:'',club:'',prevRank:0,seed:false});
+  WIZ.teams = WIZ.teams.slice(0, n);
+  const container = document.getElementById('wz-team-inputs');
+  container.innerHTML = WIZ.teams.map((t,i) => `
+    <div class="team-input-row" style="min-width:500px">
+      <span style="width:32px;text-align:center;color:var(--text3);font-size:12px;flex-shrink:0">${i+1}</span>
+      <input placeholder="チーム名 ${i+1}" value="${esc(t.name)}" oninput="WIZ.teams[${i}].name=this.value">
+      <input placeholder="地域" value="${esc(t.region)}" oninput="WIZ.teams[${i}].region=this.value" style="max-width:90px">
+      <input placeholder="所属クラブ" value="${esc(t.club)}" oninput="WIZ.teams[${i}].club=this.value" style="max-width:100px">
+      <select onchange="WIZ.teams[${i}].prevRank=parseInt(this.value)" style="max-width:80px">
+        <option value="0">前年-</option>
+        ${Array.from({length:n},(_,k)=>`<option value="${k+1}" ${t.prevRank===k+1?'selected':''}>${k+1}位</option>`).join('')}
+      </select>
+      <select onchange="WIZ.teams[${i}].seed=(this.value==='1')" style="max-width:80px">
+        <option value="0" ${!t.seed?'selected':''}>—</option>
+        <option value="1" ${t.seed?'selected':''}>シード</option>
+      </select>
+    </div>
+  `).join('');
+}
+
+function wizImportTeams() {
+  const cat = WIZ.condition.category || document.getElementById('wz-category').value;
+  const src = state.teams.filter(t => t.category === cat);
+  const n = WIZ.condition.teamCount || src.length;
+  const imp = src.slice(0, n).map(t => ({ name: t.name, region: '', club: '', prevRank: 0, seed: false }));
+  while (imp.length < n) imp.push({name:'',region:'',club:'',prevRank:0,seed:false});
+  WIZ.teams = imp;
+  wizUpdateTeamInputs();
+  showToast(`${imp.filter(t=>t.name).length}チームを取込みました`, 'success');
+}
+
+function wizFillSampleTeams() {
+  const names = ['FC東京A','横浜SC','川崎U','浦和キッズ','大宮Jr','千葉FC','埼玉SS','東京B','神奈川A','湘南Jr','相模SS','町田FC','八王子SC','府中Jr','調布A','立川FC','多摩SC','武蔵Jr','青梅FC','日野SS','狛江SC','国立A','国分寺B','府中B'];
+  const n = WIZ.condition.teamCount || 16;
+  WIZ.teams = Array.from({length:n},(_,i)=>({
+    name: names[i] || `チーム${i+1}`,
+    region: ['東京','神奈川','埼玉','千葉'][i%4],
+    club: ['Aクラブ','Bクラブ','Cクラブ'][i%3],
+    prevRank: (i < 4) ? i+1 : 0,
+    seed: i < 4
+  }));
+  wizUpdateTeamInputs();
+  showToast('サンプルデータを入力しました');
+}
+
+// ---- STEP 1 → 2 ----
+function wizStep1Next() {
+  const empty = WIZ.teams.filter(t => !t.name.trim());
+  if (empty.length > 0) {
+    // auto-fill blanks
+    WIZ.teams = WIZ.teams.map((t,i) => ({...t, name: t.name.trim() || `チーム${i+1}`}));
+  }
+  wizBuildProposals();
+  wizGoStep(2);
+}
+
+// ---- PROPOSAL ENGINE ----
+function wizCalcAvailableSlots(c) {
+  const [sh,sm] = c.startTime.split(':').map(Number);
+  const [eh,em] = c.endTime.split(':').map(Number);
+  const totalMin = (eh*60+em) - (sh*60+sm);
+  const slotsPerCourt = Math.floor(totalMin / c.slotDur);
+  return { totalMin, slotsPerCourt, totalSlots: slotsPerCourt * c.courts };
+}
+
+function wizRoundRobinMatches(n) { return n*(n-1)/2; }
+
+function wizTournamentMatches(n) { return n-1; }
+
+function wizBuildProposals() {
+  const c = WIZ.condition;
+  const n = c.teamCount;
+  const { totalSlots, slotsPerCourt, totalMin } = wizCalcAvailableSlots(c);
+  const proposals = [];
+
+  // Helper: build a proposal object
+  function makeProposal(id, name, desc, struct) {
+    const { totalMatches, minGuar, maxGames, courtsUsage } = struct;
+    const timeNeeded = Math.ceil(totalMatches / c.courts) * c.slotDur;
+    const feasible = timeNeeded <= totalMin + 10; // +10min tolerance
+    const minOk = minGuar >= c.minGames;
+    return {
+      id, name, desc, totalMatches, minGuar, maxGames,
+      timeNeeded, feasible, minOk,
+      endEstimate: addMinutes(c.startTime, timeNeeded),
+      courtUtil: Math.round(totalMatches / totalSlots * 100),
+      struct
+    };
+  }
+
+  // --- Analyze group sizes ---
+  const groupSizes = [3,4,5,6].map(gs => {
+    const groups = Math.ceil(n/gs);
+    const remainder = n % gs;
+    return { gs, groups, remainder, rrMatches: groups*wizRoundRobinMatches(gs) + (remainder>0?wizRoundRobinMatches(remainder):0) };
+  });
+
+  // Plan A: 4チーム×nグループ + 決勝T
+  const a4 = groupSizes.find(x => x.gs===4) || groupSizes[1];
+  const advancersA = Math.min(Math.pow(2, Math.ceil(Math.log2(a4.groups*2))), n);
+  proposals.push(makeProposal('A',
+    `案A：4チーム×${a4.groups}グループ + 決勝トーナメント`,
+    `予選：各グループ4チーム総当たり (${a4.rrMatches}試合)\n決勝：上位${advancersA}チームトーナメント (${wizTournamentMatches(advancersA)}試合)`,
+    { totalMatches: a4.rrMatches + wizTournamentMatches(advancersA),
+      minGuar: 3, maxGames: 3 + Math.ceil(Math.log2(advancersA)), courtsUsage: c.courts }
+  ));
+
+  // Plan B: 3チーム×nグループ + 決勝T
+  const b3 = groupSizes.find(x => x.gs===3) || groupSizes[0];
+  const advancersB = Math.min(Math.pow(2, Math.ceil(Math.log2(b3.groups*2))), n);
+  proposals.push(makeProposal('B',
+    `案B：3チーム×${b3.groups}グループ + 決勝トーナメント`,
+    `予選：各グループ3チーム総当たり (${b3.rrMatches}試合)\n決勝：上位${advancersB}チームトーナメント (${wizTournamentMatches(advancersB)}試合)`,
+    { totalMatches: b3.rrMatches + wizTournamentMatches(advancersB),
+      minGuar: 2, maxGames: 2 + Math.ceil(Math.log2(advancersB)), courtsUsage: c.courts }
+  ));
+
+  // Plan C: 完全トーナメント
+  const tmTotal = wizTournamentMatches(n);
+  proposals.push(makeProposal('C',
+    '案C：完全トーナメント',
+    `シングルエリミネーション (${tmTotal}試合)\n全チームが最低1試合は保証`,
+    { totalMatches: tmTotal, minGuar: 1, maxGames: Math.ceil(Math.log2(n)), courtsUsage: c.courts }
+  ));
+
+  // Plan D: 交流戦 (各チームほぼ同数試合のリーグ戦)
+  const exchMatches = Math.min(Math.floor(totalSlots * 0.9), Math.floor(n*c.minGames/2));
+  proposals.push(makeProposal('D',
+    '案D：交流戦形式（総当たり重視）',
+    `全チームが均等に試合できる交流戦方式\n勝敗よりも試合数を優先するフェスタ向け`,
+    { totalMatches: exchMatches, minGuar: c.minGames, maxGames: c.minGames+2, courtsUsage: c.courts }
+  ));
+
+  // Plan E: 予選リーグ+順位決定戦
+  const e4 = a4;
+  const rankMatches = Math.ceil(n/2)*2 - 1;
+  proposals.push(makeProposal('E',
+    `案E：予選リーグ + 順位決定戦`,
+    `予選：${e4.groups}グループ総当たり (${e4.rrMatches}試合)\n全チームが順位決定戦まで試合継続`,
+    { totalMatches: e4.rrMatches + rankMatches,
+      minGuar: 4, maxGames: 5, courtsUsage: c.courts }
+  ));
+
+  WIZ._proposals = proposals;
+
+  // Render diagnostics
+  const diagItems = [];
+  const best = proposals.filter(p => p.feasible && p.minOk);
+  if (best.length > 0) diagItems.push({ type:'ok', msg:`✅ ${best.length}つの大会形式が時間内に実施可能です` });
+  else diagItems.push({ type:'warn', msg:`⚠️ 現在の条件では全案で時間オーバーの可能性があります。試合時間短縮またはコート数増加を検討してください` });
+
+  if (totalSlots < n*c.minGames/2) diagItems.push({ type:'warn', msg:`⚠️ ${c.minGames}試合保証のためには総スロット数が不足しています (現在 ${totalSlots} スロット)` });
+  else diagItems.push({ type:'ok', msg:`✅ ${c.minGames}試合保証は実現可能です (利用可能スロット: ${totalSlots})` });
+
+  document.getElementById('wz-diag-box').innerHTML = diagItems.map(d => `
+    <div class="diag-item ${d.type}"><span class="diag-icon">${d.type==='ok'?'✅':d.type==='warn'?'⚠️':'❌'}</span><span>${d.msg}</span></div>
+  `).join('');
+
+  // Render proposals
+  // Auto-pick best
+  const autoIdx = proposals.findIndex(p => p.feasible && p.minOk);
+  const container = document.getElementById('wz-proposals');
+  container.innerHTML = proposals.map((p, i) => {
+    const isRec = i === autoIdx;
+    return `
+      <div class="proposal-card ${isRec?'selected':''}" id="prop-${p.id}" onclick="wizSelectProposal('${p.id}')">
+        ${isRec ? '<div class="recommended-badge">⭐ おすすめ</div>' : ''}
+        <div class="proposal-name">${esc(p.name)}</div>
+        <div class="proposal-desc" style="white-space:pre-line">${esc(p.desc)}</div>
+        <div class="proposal-stats">
+          <div class="prop-stat ${p.feasible?'ok':'bad'}"><strong>${p.totalMatches}</strong>試合</div>
+          <div class="prop-stat ${p.minOk?'ok':'warn'}"><strong>最低${p.minGuar}</strong>試合保証</div>
+          <div class="prop-stat"><strong>最大${p.maxGames}</strong>試合</div>
+          <div class="prop-stat ${p.feasible?'ok':'bad'}"><strong>${p.endEstimate}</strong>終了予定</div>
+          <div class="prop-stat"><strong>${p.courtUtil}%</strong>コート使用率</div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  if (autoIdx >= 0) {
+    WIZ.selectedProposal = proposals[autoIdx];
+    document.getElementById('wz-next2').disabled = false;
+  }
+}
+
+function wizSelectProposal(id) {
+  document.querySelectorAll('.proposal-card').forEach(el => el.classList.remove('selected'));
+  document.getElementById('prop-'+id).classList.add('selected');
+  WIZ.selectedProposal = WIZ._proposals.find(p => p.id === id);
+  document.getElementById('wz-next2').disabled = false;
+}
+
+// ---- STEP 2 → 3 ----
+function wizStep2Next() {
+  if (!WIZ.selectedProposal) { showToast('大会形式を選択してください','warn'); return; }
+  wizAutoGroup();
+  wizGoStep(3);
+}
+
+// ---- GROUP ENGINE ----
+function wizAutoGroup() {
+  const c = WIZ.condition;
+  const p = WIZ.selectedProposal;
+  if (!p) return;
+
+  const n = c.teamCount;
+  let groupSize = 4;
+  if (p.id === 'B' || p.id === 'E') groupSize = 3;
+  if (p.id === 'C') { WIZ.groups = [[...Array(n).keys()]]; wizRenderGroups(); return; }
+  if (p.id === 'D') groupSize = Math.ceil(n / Math.ceil(n/3));
+
+  const numGroups = Math.ceil(n / groupSize);
+
+  // Sort by seed/prevRank first
+  const indices = Array.from({length:n},(_,i)=>i).sort((a,b) => {
+    const ta = WIZ.teams[a], tb = WIZ.teams[b];
+    if (ta.seed && !tb.seed) return -1;
+    if (!ta.seed && tb.seed) return 1;
+    return (ta.prevRank||999) - (tb.prevRank||999);
+  });
+
+  // Snake seeding into groups
+  const groups = Array.from({length:numGroups},()=>[]);
+  let dir = 1, gIdx = 0;
+  indices.forEach(idx => {
+    groups[gIdx].push(idx);
+    gIdx += dir;
+    if (gIdx >= numGroups) { gIdx = numGroups-1; dir = -1; }
+    if (gIdx < 0)          { gIdx = 0;           dir = 1; }
+  });
+
+  WIZ.groups = groups.filter(g => g.length > 0);
+  wizRenderGroups();
+}
+
+function wizShuffleGroup() {
+  // Shuffle within each group without breaking seed constraints
+  WIZ.groups = WIZ.groups.map(g => {
+    const arr = [...g];
+    for (let i = arr.length-1; i > 0; i--) {
+      const j = Math.floor(Math.random()*(i+1));
+      [arr[i],arr[j]] = [arr[j],arr[i]];
+    }
+    return arr;
+  });
+  wizRenderGroups();
+  showToast('シャッフルしました');
+}
+
+const labels_arr = ['A','B','C','D','E','F','G','H','I','J','K','L','M','N','O','P'];
+
+function wizRenderGroups() {
+  const container = document.getElementById('wz-groups-container');
+  document.getElementById('wz-groups-title').textContent = `グループ分け — ${WIZ.groups.length}グループ (計${WIZ.condition.teamCount}チーム)`;
+  container.innerHTML = WIZ.groups.map((g, gi) => {
+    const label = labels_arr[gi] + 'グループ';
+    return `<div class="group-table">
+      <div class="group-table-header">${label}</div>
+      ${g.map(ti => {
+        const t = WIZ.teams[ti] || {};
+        return `<div class="group-team-row">
+          <div style="display:flex;align-items:center;gap:6px">
+            <span style="font-size:13px">${esc(t.name || 'チーム'+(ti+1))}</span>
+            ${t.seed ? '<span class="seed-badge">S</span>' : ''}
+          </div>
+          <span style="font-size:11px;color:var(--text3)">${esc(t.region||'')}</span>
+        </div>`;
+      }).join('')}
+    </div>`;
+  }).join('');
+}
+
+// ---- STEP 3 → 4 ----
+function wizStep3Next() {
+  wizGenSchedule();
+  wizGoStep(4);
+}
+
+// ---- SCHEDULE ENGINE ----
+function wizGenSchedule() {
+  const c = WIZ.condition;
+  const p = WIZ.selectedProposal;
+  const schedule = [];
+  let matchNum = 1;
+
+  // Generate round-robin matchups per group
+  const groupMatches = [];
+  WIZ.groups.forEach((g, gi) => {
+    const label = labels_arr[gi];
+    const roundRobin = [];
+    for (let a = 0; a < g.length; a++) {
+      for (let b = a+1; b < g.length; b++) {
+        roundRobin.push({ homeIdx: g[a], awayIdx: g[b], group: label+'グループ', phase: '予選' });
+      }
+    }
+    groupMatches.push(roundRobin);
+  });
+
+  // Interleave groups across courts for balanced scheduling
+  const allMatches = [];
+  let hasMore = true;
+  let round = 0;
+  while (hasMore) {
+    hasMore = false;
+    groupMatches.forEach(gm => {
+      if (round < gm.length) { allMatches.push(gm[round]); hasMore = true; }
+    });
+    round++;
+  }
+
+  // Assign time/court
+  const [sh, sm] = c.startTime.split(':').map(Number);
+  const courtSlots = Array(c.courts).fill(sh*60+sm); // next available minute per court
+
+  // Track team's last match end time for rest
+  const teamLastEnd = {};
+
+  allMatches.forEach(m => {
+    // Find best court (earliest available)
+    let bestCourt = 0;
+    let bestTime = Infinity;
+    for (let ci = 0; ci < c.courts; ci++) {
+      const t = courtSlots[ci];
+      // Check both teams are rested
+      const homeRest = teamLastEnd[m.homeIdx] || 0;
+      const awayRest = teamLastEnd[m.awayIdx] || 0;
+      const earliest = Math.max(t, homeRest, awayRest);
+      if (earliest < bestTime) { bestTime = earliest; bestCourt = ci; }
+    }
+
+    const startMin = Math.max(courtSlots[bestCourt],
+      teamLastEnd[m.homeIdx]||0,
+      teamLastEnd[m.awayIdx]||0);
+    const endMin = startMin + c.matchDur + c.halfTime;
+    courtSlots[bestCourt] = startMin + c.slotDur;
+    teamLastEnd[m.homeIdx] = endMin + c.interval;
+    teamLastEnd[m.awayIdx] = endMin + c.interval;
+
+    schedule.push({
+      num: `G${String(matchNum).padStart(2,'0')}`,
+      time: minutesToTime(startMin),
+      court: `コート${bestCourt+1}`,
+      homeIdx: m.homeIdx,
+      awayIdx: m.awayIdx,
+      group: m.group,
+      phase: m.phase,
+      scoreHome: 0, scoreAway: 0, status: 'scheduled'
+    });
+    matchNum++;
+  });
+
+  // Add tournament bracket if applicable
+  if (p.id === 'A' || p.id === 'B' || p.id === 'E') {
+    const advancers = p.struct.totalMatches - (schedule.length);
+    const tmCount = Math.min(advancers, WIZ.groups.length * 2);
+    for (let i = 0; i < Math.max(0, wizTournamentMatches(Math.max(2,tmCount))); i++) {
+      const t = Object.values(teamLastEnd).length > 0 ? Math.max(...Object.values(teamLastEnd)) : sh*60+sm;
+      schedule.push({
+        num: `K${String(i+1).padStart(2,'0')}`,
+        time: minutesToTime(t + i * c.slotDur),
+        court: `コート${(i % c.courts)+1}`,
+        homeIdx: -1, awayIdx: -1,
+        group: '決勝T', phase: '決勝トーナメント',
+        scoreHome: 0, scoreAway: 0, status: 'scheduled',
+        placeholder: true
+      });
+    }
+  }
+
+  WIZ.schedule = schedule;
+  wizRenderSchedule();
+}
+
+function wizRenderSchedule() {
+  const c = WIZ.condition;
+  const sched = WIZ.schedule;
+  if (sched.length === 0) {
+    document.getElementById('wz-schedule-list').innerHTML = '<div class="empty-state"><p>スケジュールなし</p></div>';
+    return;
+  }
+
+  // Stats
+  const endTimes = sched.map(s => timeToMinutes(s.time) + c.matchDur + c.halfTime);
+  const lastEnd = Math.max(...endTimes);
+  const courtCounts = {};
+  sched.forEach(s => { courtCounts[s.court] = (courtCounts[s.court]||0)+1; });
+  const courtStr = Object.entries(courtCounts).map(([k,v])=>`${k}:${v}試合`).join(' / ');
+  document.getElementById('wz-schedule-stats').innerHTML = `
+    <div class="stats-row" style="margin-bottom:0">
+      <div class="stat-card"><div class="stat-label">総試合数</div><div class="stat-value blue">${sched.length}</div></div>
+      <div class="stat-card"><div class="stat-label">終了予定</div><div class="stat-value green" style="font-size:16px">${minutesToTime(lastEnd)}</div></div>
+      <div class="stat-card"><div class="stat-label">コート別</div><div style="font-size:11px;color:var(--text2);margin-top:4px">${courtStr}</div></div>
+    </div>`;
+
+  document.getElementById('wz-schedule-list').innerHTML = sched.map((s, i) => {
+    const home = s.homeIdx >= 0 ? (WIZ.teams[s.homeIdx]?.name || `チーム${s.homeIdx+1}`) : '—(決定待)';
+    const away = s.awayIdx >= 0 ? (WIZ.teams[s.awayIdx]?.name || `チーム${s.awayIdx+1}`) : '—(決定待)';
+    return `<div class="schedule-row">
+      <input class="s-edit" value="${esc(s.num)}" oninput="WIZ.schedule[${i}].num=this.value">
+      <input class="s-edit" type="time" value="${s.time}" oninput="WIZ.schedule[${i}].time=this.value">
+      <input class="s-edit" value="${esc(s.court)}" oninput="WIZ.schedule[${i}].court=this.value">
+      <span style="font-size:12px;overflow:hidden;text-overflow:ellipsis">${esc(home)}</span>
+      <span style="font-size:12px;overflow:hidden;text-overflow:ellipsis">${esc(away)}</span>
+      <span style="font-size:11px;color:var(--text2)">${esc(s.group)}</span>
+      <button class="btn-icon" onclick="wizDeleteScheduleRow(${i})" title="削除">✕</button>
+    </div>`;
+  }).join('');
+}
+
+function wizRegenSchedule() { wizGenSchedule(); showToast('スケジュールを再生成しました', 'success'); }
+
+function wizAddMatchRow() {
+  WIZ.schedule.push({
+    num: `G${String(WIZ.schedule.length+1).padStart(2,'0')}`,
+    time: WIZ.condition.startTime || '09:00',
+    court: `コート1`, homeIdx: -1, awayIdx: -1,
+    group: '', phase: '予選', scoreHome:0, scoreAway:0, status:'scheduled', placeholder:true
+  });
+  wizRenderSchedule();
+}
+
+function wizDeleteScheduleRow(i) {
+  WIZ.schedule.splice(i, 1);
+  wizRenderSchedule();
+}
+
+// ---- STEP 4 → 5 ----
+function wizStep4Next() {
+  wizAutoAssignRefs();
+  wizGoStep(5);
+}
+
+// ---- REFEREE ENGINE ----
+function wizAutoAssignRefs() {
+  const c = WIZ.condition;
+  const sched = WIZ.schedule;
+
+  if (c.refType === 'staff') {
+    WIZ.refs = sched.map(s => ({ matchNum: s.num, main: '本部審判', sub1: '本部審判', sub2: '' }));
+  } else {
+    // Team referee: assign team not playing as referee
+    // Track how many times each team has officiated
+    const refCount = {};
+    WIZ.teams.forEach((_,i) => { refCount[i] = 0; });
+
+    WIZ.refs = sched.map(s => {
+      // Find teams not playing this match
+      const busy = new Set([s.homeIdx, s.awayIdx]);
+      // Avoid consecutive: track last ref
+      const available = WIZ.teams
+        .map((_,i) => i)
+        .filter(i => !busy.has(i))
+        .sort((a,b) => refCount[a] - refCount[b]);
+
+      const main = available[0] !== undefined ? WIZ.teams[available[0]]?.name || '' : '—';
+      const sub1 = available[1] !== undefined ? WIZ.teams[available[1]]?.name || '' : '—';
+      if (available[0] !== undefined) refCount[available[0]]++;
+      if (available[1] !== undefined) refCount[available[1]]++;
+
+      return { matchNum: s.num, main, sub1, sub2: '' };
+    });
+  }
+  wizRenderRefs();
+}
+
+function wizRenderRefs() {
+  const sched = WIZ.schedule;
+  document.getElementById('wz-ref-list').innerHTML = WIZ.refs.map((r, i) => {
+    const s = sched[i] || {};
+    const home = s.homeIdx >= 0 ? WIZ.teams[s.homeIdx]?.name || '' : '—';
+    const away = s.awayIdx >= 0 ? WIZ.teams[s.awayIdx]?.name || '' : '—';
+    return `<div class="ref-assign-row">
+      <span style="font-size:12px;font-weight:600">${esc(r.matchNum)}</span>
+      <span style="font-size:11px;color:var(--text2)">${s.time||'—'} ${esc(s.court||'')}</span>
+      <span style="font-size:12px;overflow:hidden;text-overflow:ellipsis">${esc(home)} vs ${esc(away)}</span>
+      <input class="r-edit" value="${esc(r.main)}" placeholder="主審" oninput="WIZ.refs[${i}].main=this.value">
+      <input class="r-edit" value="${esc(r.sub1)}" placeholder="副審1" oninput="WIZ.refs[${i}].sub1=this.value">
+      <input class="r-edit" value="${esc(r.sub2)}" placeholder="副審2" oninput="WIZ.refs[${i}].sub2=this.value">
+    </div>`;
+  }).join('');
+}
+
+// ---- STEP 5 → 6 ----
+function wizStep5Next() {
+  wizBuildSummary();
+  wizGoStep(6);
+}
+
+function wizBuildSummary() {
+  const c = WIZ.condition;
+  const p = WIZ.selectedProposal;
+  const endTimes = WIZ.schedule.map(s => timeToMinutes(s.time) + c.matchDur + c.halfTime);
+  const lastEnd = endTimes.length > 0 ? minutesToTime(Math.max(...endTimes)) : '—';
+
+  document.getElementById('wz-summary').innerHTML = `
+    <div class="stats-row">
+      <div class="stat-card"><div class="stat-label">カテゴリー</div><div class="stat-value blue" style="font-size:16px">${esc(c.category)}</div></div>
+      <div class="stat-card"><div class="stat-label">参加チーム</div><div class="stat-value">${c.teamCount}</div></div>
+      <div class="stat-card"><div class="stat-label">グループ数</div><div class="stat-value">${WIZ.groups.length}</div></div>
+      <div class="stat-card"><div class="stat-label">総試合数</div><div class="stat-value blue">${WIZ.schedule.length}</div></div>
+      <div class="stat-card"><div class="stat-label">終了予定</div><div class="stat-value green" style="font-size:16px">${lastEnd}</div></div>
+      <div class="stat-card"><div class="stat-label">コート数</div><div class="stat-value">${c.courts}</div></div>
+    </div>
+    <div style="margin-top:14px;padding:12px;background:var(--bg3);border-radius:var(--radius-sm);font-size:13px">
+      <strong>選択形式：</strong>${esc(p?.name||'—')}<br>
+      <strong>大会時間：</strong>${c.startTime} 〜 ${lastEnd}<br>
+      <strong>審判方式：</strong>${c.refType==='team'?'チーム審判制':'本部審判制'}
+    </div>`;
+
+  // Preview table
+  document.getElementById('wz-final-preview').innerHTML = `
+    <div style="margin-top:20px">
+      <div style="font-size:13px;font-weight:700;margin-bottom:8px;color:var(--text2)">スケジュールプレビュー（先頭10件）</div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>#</th><th>時間</th><th>コート</th><th>ホーム</th><th>アウェイ</th><th>グループ</th><th>主審</th></tr></thead>
+          <tbody>${WIZ.schedule.slice(0,10).map((s,i) => {
+            const home = s.homeIdx >= 0 ? WIZ.teams[s.homeIdx]?.name||'' : '—';
+            const away = s.awayIdx >= 0 ? WIZ.teams[s.awayIdx]?.name||'' : '—';
+            const ref = WIZ.refs[i]?.main || '—';
+            return `<tr><td>${esc(s.num)}</td><td>${s.time}</td><td>${esc(s.court)}</td><td>${esc(home)}</td><td>${esc(away)}</td><td>${esc(s.group)}</td><td style="font-size:12px;color:var(--text2)">${esc(ref)}</td></tr>`;
+          }).join('')}</tbody>
+        </table>
+      </div>
+      ${WIZ.schedule.length > 10 ? `<p style="font-size:12px;color:var(--text3);margin-top:6px">… 他 ${WIZ.schedule.length-10} 試合</p>` : ''}
+    </div>`;
+}
+
+// ---- OUTPUT ----
+function wizApplyToSystem() {
+  if (WIZ.schedule.length === 0) { showToast('スケジュールがありません','warn'); return; }
+  const cat = WIZ.condition.category;
+
+  // Register teams if not already in state
+  WIZ.teams.forEach(t => {
+    if (!t.name) return;
+    const exists = state.teams.find(st => st.name === t.name && st.category === cat);
+    if (!exists) {
+      state.teams.push({ id: uid(), name: t.name, category: cat, date: new Date().toISOString().split('T')[0], contact:'', phone:'', email:'', paid:'unpaid', paidDate:'', note:'' });
+    }
+  });
+
+  // Register matches
+  const teamMap = {};
+  WIZ.teams.forEach((t,i) => {
+    const found = state.teams.find(st => st.name === (t.name||`チーム${i+1}`) && st.category === cat);
+    if (found) teamMap[i] = found.id;
+  });
+
+  WIZ.schedule.forEach((s, i) => {
+    if (s.placeholder) return;
+    const ref = WIZ.refs[i] || {};
+    state.matches.push({
+      id: uid(),
+      num: s.num,
+      category: cat,
+      court: s.court,
+      time: s.time,
+      homeId: teamMap[s.homeIdx] || '',
+      awayId: teamMap[s.awayIdx] || '',
+      status: 'scheduled',
+      group: s.group,
+      scoreHome: 0, scoreAway: 0,
+      referee: { main: ref.main||'', sub1: ref.sub1||'', sub2: ref.sub2||'' }
+    });
+  });
+
+  updateHomeBadges();
+  scheduleSave();
+  showToast(`✅ ${WIZ.schedule.filter(s=>!s.placeholder).length}試合を試合管理に登録しました！`, 'success');
+  setTimeout(() => showScreen('matches'), 1200);
+}
+
+function wizExportCSV() {
+  const rows = [['試合番号','時間','コート','ホーム','アウェイ','グループ','主審','副審1','副審2']];
+  WIZ.schedule.forEach((s,i) => {
+    const home = s.homeIdx >= 0 ? WIZ.teams[s.homeIdx]?.name||'' : '—';
+    const away = s.awayIdx >= 0 ? WIZ.teams[s.awayIdx]?.name||'' : '—';
+    const ref = WIZ.refs[i] || {};
+    rows.push([s.num, s.time, s.court, home, away, s.group, ref.main||'', ref.sub1||'', ref.sub2||'']);
+  });
+  const csv = rows.map(r => r.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const blob = new Blob(['\uFEFF'+csv], {type:'text/csv;charset=utf-8;'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `schedule_${WIZ.condition.category}_${new Date().toISOString().slice(0,10)}.csv`;
+  a.click();
+  showToast('CSVを出力しました', 'success');
+}
+
+function wizPrintSchedule() {
+  const cat = WIZ.condition.category;
+  const rows = WIZ.schedule.map((s,i) => {
+    const home = s.homeIdx >= 0 ? WIZ.teams[s.homeIdx]?.name||'' : '—';
+    const away = s.awayIdx >= 0 ? WIZ.teams[s.awayIdx]?.name||'' : '—';
+    const ref = WIZ.refs[i] || {};
+    return `<tr><td>${esc(s.num)}</td><td>${s.time}</td><td>${esc(s.court)}</td><td>${esc(home)}</td><td>${esc(away)}</td><td>${esc(s.group)}</td><td>${esc(ref.main||'')}</td><td>${esc(ref.sub1||'')}</td></tr>`;
+  }).join('');
+
+  const win = window.open('', '_blank');
+  win.document.write(`<!DOCTYPE html><html><head><meta charset="UTF-8">
+    <title>試合スケジュール - ${esc(cat)}</title>
+    <style>
+      body{font-family:'Noto Sans JP',sans-serif;padding:20px;font-size:12px;color:#000}
+      h1{font-size:18px;margin-bottom:4px} h2{font-size:13px;color:#666;margin-bottom:12px;font-weight:400}
+      table{width:100%;border-collapse:collapse} th,td{border:1px solid #ccc;padding:5px 8px;text-align:left}
+      th{background:#f0f0f0;font-weight:700} tr:nth-child(even){background:#f9f9f9}
+      @media print{body{padding:10px}}
+    </style></head><body>
+    <h1>試合スケジュール ― ${esc(state.settings.name||'Tournament Manager')}</h1>
+    <h2>${esc(cat)} | ${WIZ.condition.startTime}〜 | コート${WIZ.condition.courts}面</h2>
+    <table><thead><tr><th>#</th><th>時間</th><th>コート</th><th>ホーム</th><th>アウェイ</th><th>グループ</th><th>主審</th><th>副審1</th></tr></thead>
+    <tbody>${rows}</tbody></table>
+    <script>window.print();<\/script></body></html>`);
+  win.document.close();
+}
+
+// ---- UTILS ----
+function minutesToTime(min) {
+  const h = Math.floor(min/60); const m = min%60;
+  return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
+}
+function timeToMinutes(t) {
+  if (!t) return 0;
+  const [h,m] = t.split(':').map(Number); return h*60+m;
+}
+function addMinutes(t, min) { return minutesToTime(timeToMinutes(t)+min); }
+// ============================================================
+// END WIZARD MODULE ██████████████████████████████████████████
+// ============================================================
+</script>
