@@ -611,6 +611,12 @@
           <div class="card-desc">試合追加・結果入力・順位表</div>
           <div class="card-badge" id="badge-matches">0</div>
         </div>
+        <div class="menu-card" onclick="showScreen('bracket')" style="--accent-card:#ffab40">
+          <div class="card-icon">🏆</div>
+          <div class="card-title">決勝トーナメント表</div>
+          <div class="card-desc">組み合わせ生成・予選結果から自動割当・勝者の自動進出</div>
+          <div class="card-badge" id="badge-bracket">0</div>
+        </div>
         <div class="menu-card" onclick="showScreen('referee')" style="--accent-card:#bb86fc">
           <div class="card-icon">🟨</div>
           <div class="card-title">審判管理</div>
@@ -1087,6 +1093,17 @@
       </div>
     </div>
 
+    <!-- ===== BRACKET (決勝トーナメント) ===== -->
+    <div id="screen-bracket" class="screen">
+      <div class="page-header">
+        <div class="page-title">🏆 決勝トーナメント表</div>
+        <div class="page-actions">
+          <select class="filter-select" id="br-cat" onchange="renderBracketAdmin()"></select>
+        </div>
+      </div>
+      <div id="br-body"></div>
+    </div>
+
     <!-- ===== SETTINGS ===== -->
     <div id="screen-settings" class="screen">
       <div class="page-header">
@@ -1122,6 +1139,13 @@
             <label>カテゴリー（カンマ区切り）</label>
             <input type="text" id="set-cats" placeholder="例：U-8,U-10,U-12,U-15">
           </div>
+          <div class="form-group full">
+            <label>順位決定ルール（勝点が同じとき）</label>
+            <select id="set-tiebreak">
+              <option value="gd">得失点差 → 総得点</option>
+              <option value="h2h">直接対決 → 得失点差 → 総得点</option>
+            </select>
+          </div>
           <div class="form-group">
             <label>主催</label>
             <input type="text" id="set-organizer" placeholder="例：○○サッカー協会">
@@ -1152,8 +1176,16 @@
             <input type="url" id="set-map-url" placeholder="https://maps.app.goo.gl/...">
           </div>
           <div class="form-group full">
+            <label>会場配置図の画像URL（コート・本部・トイレ・アップ場所を書き込んだ図）</label>
+            <input type="text" id="set-map-image" placeholder="例：img/venue-map.png（リポジトリに置いた画像）または https://...">
+          </div>
+          <div class="form-group full">
             <label>駐車場案内（公開ページに表示）</label>
             <textarea id="set-parking" placeholder="例：北駐車場（120台）を利用。満車時は南駐車場へ。路上駐車は厳禁です。"></textarea>
+          </div>
+          <div class="form-group full">
+            <label>駐車場案内図の画像URL</label>
+            <input type="text" id="set-parking-image" placeholder="例：img/parking.png または https://...">
           </div>
           <div class="form-group full">
             <label>Google フォト 共有アルバム URL</label>
@@ -1358,6 +1390,14 @@
           <input type="number" id="f-score-away" min="0" value="0" style="text-align:center;font-size:24px;font-family:'Space Mono',monospace">
         </div>
       </div>
+      <div id="score-pk-row" style="display:none;margin-top:10px">
+        <div style="font-size:11px;color:var(--text2);margin-bottom:6px;text-align:center">PK戦（同点のとき勝者を決める場合のみ入力）</div>
+        <div style="display:grid;grid-template-columns:1fr auto 1fr;gap:12px;align-items:center">
+          <input type="number" id="f-score-pk-home" min="0" placeholder="PK" style="text-align:center">
+          <div style="font-size:14px;color:var(--text3)">PK</div>
+          <input type="number" id="f-score-pk-away" min="0" placeholder="PK" style="text-align:center">
+        </div>
+      </div>
       <div class="form-group" style="margin-top:14px">
         <label>状態</label>
         <select id="f-score-status">
@@ -1414,7 +1454,8 @@ function defaultSettings() {
     rules: '',           // 注意事項
     mapUrl: '',          // 会場 Google マップ
     parkingInfo: '',     // 駐車場案内
-    photoAlbumUrl: ''    // Google フォト共有アルバム
+    photoAlbumUrl: '',   // Google フォト共有アルバム
+    tiebreak: 'gd'       // 順位決定: 'gd'=得失点差→総得点 / 'h2h'=直接対決→得失点差→総得点
   };
 }
 
@@ -1522,7 +1563,7 @@ function initFirebase() {
 // ---- 公開用スナップショット（個人情報を含めない） ----
 const PUBLIC_SETTINGS_KEYS = [
   'name','date','dates','venue','fee','courts','categories',
-  'organizer','cosponsor','grades','format','rules','mapUrl','parkingInfo','photoAlbumUrl'
+  'organizer','cosponsor','grades','format','rules','mapUrl','parkingInfo','photoAlbumUrl','tiebreak'
 ];
 
 function buildPublicSnapshot(s) {
@@ -1704,6 +1745,7 @@ function showScreen(id) {
     case 'photos': renderPhotos(); break;
     case 'settings': renderSettings(); break;
     case 'wizard': initWizard(); break;
+    case 'bracket': renderBracketAdmin(); break;
   }
 }
 
@@ -1729,6 +1771,8 @@ function updateHomeBadges() {
   const unpaid = state.teams.filter(t => t.paid === 'unpaid').length;
   document.getElementById('badge-unpaid').textContent = unpaid;
   document.getElementById('badge-matches').textContent = state.matches.length;
+  const bb = document.getElementById('badge-bracket');
+  if (bb) bb.textContent = state.matches.filter(m => m.round !== undefined && m.round !== null).length;
   document.getElementById('badge-emg').textContent = state.emergencies.length;
   document.getElementById('topbar-name').textContent = state.settings.name || 'Tournament Manager';
   document.getElementById('home-title').textContent = state.settings.name || '大会運営システム';
@@ -2105,6 +2149,10 @@ function openScoreModal(id) {
   document.getElementById('f-score-home').value = m.scoreHome || 0;
   document.getElementById('f-score-away').value = m.scoreAway || 0;
   document.getElementById('f-score-status').value = m.status || 'scheduled';
+  const ko = isKnockoutMatch(m);
+  document.getElementById('score-pk-row').style.display = ko ? '' : 'none';
+  document.getElementById('f-score-pk-home').value = (ko && m.pkHome != null) ? m.pkHome : '';
+  document.getElementById('f-score-pk-away').value = (ko && m.pkAway != null) ? m.pkAway : '';
   openModal('score-modal');
 }
 
@@ -2114,10 +2162,19 @@ function saveScore() {
   m.scoreHome = Number(document.getElementById('f-score-home').value)||0;
   m.scoreAway = Number(document.getElementById('f-score-away').value)||0;
   m.status = document.getElementById('f-score-status').value;
+  if (isKnockoutMatch(m)) {
+    const ph = document.getElementById('f-score-pk-home').value;
+    const pa = document.getElementById('f-score-pk-away').value;
+    m.pkHome = ph === '' ? null : Number(ph);
+    m.pkAway = pa === '' ? null : Number(pa);
+  }
+  if (m.status === 'done') { if (!m.finishedAt) m.finishedAt = Date.now(); }
+  else m.finishedAt = null;
   closeModal('score-modal');
+  const moved = advanceBracket(false);
   renderMatches();
   scheduleSave();
-  showToast('結果を保存しました', 'success');
+  showToast(moved ? `結果を保存し、勝者を次の試合へ進めました` : '結果を保存しました', 'success');
 }
 
 function renderMatches() {
@@ -2195,30 +2252,22 @@ function renderStandings() {
     container.innerHTML = '<div class="empty-state"><p>チームがいません</p></div>';
     return;
   }
-  const done = state.matches.filter(m => m.status === 'done' && m.category === cat);
-  const stats = {};
-  teams.forEach(t => { stats[t.id] = { id: t.id, name: t.name, w:0, d:0, l:0, gf:0, ga:0, pts:0 }; });
-  done.forEach(m => {
-    if (!stats[m.homeId] || !stats[m.awayId]) return;
-    stats[m.homeId].gf += m.scoreHome; stats[m.homeId].ga += m.scoreAway;
-    stats[m.awayId].gf += m.scoreAway; stats[m.awayId].ga += m.scoreHome;
-    if (m.scoreHome > m.scoreAway) { stats[m.homeId].w++; stats[m.awayId].l++; stats[m.homeId].pts+=3; }
-    else if (m.scoreHome < m.scoreAway) { stats[m.awayId].w++; stats[m.homeId].l++; stats[m.awayId].pts+=3; }
-    else { stats[m.homeId].d++; stats[m.awayId].d++; stats[m.homeId].pts++; stats[m.awayId].pts++; }
-  });
-  const sorted = Object.values(stats).sort((a,b) => b.pts - a.pts || (b.gf-b.ga)-(a.gf-a.ga) || b.gf - a.gf);
-  container.innerHTML = `
+  const standings = computeStandings(cat);
+  const ruleText = (state.settings.tiebreak === 'h2h') ? '勝点 → 直接対決 → 得失点差 → 総得点' : '勝点 → 得失点差 → 総得点';
+  container.innerHTML = Object.keys(standings).map(g => `
+    ${g ? `<h4 style="font-size:13px;color:var(--accent);margin:14px 0 6px;letter-spacing:0.08em">${esc(g)}</h4>` : ''}
     <div class="table-wrap">
       <table>
         <thead><tr>
-          <th>順位</th><th>チーム</th><th>勝点</th>
+          <th>順位</th><th>チーム</th><th>試</th><th>勝点</th>
           <th>勝</th><th>分</th><th>負</th>
           <th>得点</th><th>失点</th><th>得失差</th>
         </tr></thead>
-        <tbody>${sorted.map((s,i) => `
+        <tbody>${standings[g].map((s,i) => `
           <tr>
             <td><span class="rank-num rank-${i+1}">${i+1}</span></td>
             <td style="font-weight:600">${esc(s.name)}</td>
+            <td>${s.played}</td>
             <td style="font-weight:700;font-family:'Space Mono',monospace">${s.pts}</td>
             <td>${s.w}</td><td>${s.d}</td><td>${s.l}</td>
             <td>${s.gf}</td><td>${s.ga}</td>
@@ -2226,7 +2275,8 @@ function renderStandings() {
           </tr>
         `).join('')}</tbody>
       </table>
-    </div>`;
+    </div>`).join('') +
+    `<div style="font-size:11px;color:var(--text3);margin-top:10px">順位決定: ${ruleText}（設定で変更可）。決勝トーナメントの試合は集計に含みません。</div>`;
 }
 
 // ============================================================
@@ -2513,6 +2563,9 @@ function renderSettings() {
   document.getElementById('set-map-url').value = s.mapUrl || '';
   document.getElementById('set-parking').value = s.parkingInfo || '';
   document.getElementById('set-photo-url').value = s.photoAlbumUrl || '';
+  document.getElementById('set-tiebreak').value = s.tiebreak || 'gd';
+  document.getElementById('set-map-image').value = (state.venue && state.venue.mapImage) || '';
+  document.getElementById('set-parking-image').value = (state.venue && state.venue.parkingImage) || '';
   updateFirebaseStatus();
 }
 
@@ -2531,7 +2584,13 @@ function saveSettings() {
     rules: document.getElementById('set-rules').value.trim(),
     mapUrl: document.getElementById('set-map-url').value.trim(),
     parkingInfo: document.getElementById('set-parking').value.trim(),
-    photoAlbumUrl: document.getElementById('set-photo-url').value.trim()
+    photoAlbumUrl: document.getElementById('set-photo-url').value.trim(),
+    tiebreak: document.getElementById('set-tiebreak').value || 'gd'
+  };
+  state.venue = {
+    ...(state.venue || {}),
+    mapImage: document.getElementById('set-map-image').value.trim(),
+    parkingImage: document.getElementById('set-parking-image').value.trim()
   };
   // 開催日: "2026-10-10, 2026/10/11" などを YYYY-MM-DD に正規化して昇順に
   const dates = document.getElementById('set-dates').value
@@ -2662,6 +2721,435 @@ async function init() {
 }
 
 init();
+
+// ============================================================
+// STANDINGS HELPER（公開ページと同じ順位決定ロジック）
+// ============================================================
+function isKnockoutMatch(m) {
+  return (m.round !== undefined && m.round !== null)
+    || /決勝|トーナメント|順位決定|準決勝/.test(m.group || '')
+    || /^K\d/.test(m.num || '');
+}
+
+function sortStandings(rows, doneMatches, tiebreak) {
+  const h2h = (a, b) => {
+    let pa = 0, pb = 0, ga = 0, gb = 0;
+    doneMatches.forEach(m => {
+      const aHome = m.homeId === a.id && m.awayId === b.id;
+      const bHome = m.homeId === b.id && m.awayId === a.id;
+      if (!aHome && !bHome) return;
+      const sa = aHome ? m.scoreHome : m.scoreAway;
+      const sb = aHome ? m.scoreAway : m.scoreHome;
+      ga += sa; gb += sb;
+      if (sa > sb) pa += 3; else if (sb > sa) pb += 3; else { pa++; pb++; }
+    });
+    return (pb - pa) || ((gb - ga) - (ga - gb));
+  };
+  return rows.sort((a, b) => {
+    if (b.pts !== a.pts) return b.pts - a.pts;
+    if (tiebreak === 'h2h') { const r = h2h(a, b); if (r) return r; }
+    return ((b.gf - b.ga) - (a.gf - a.ga)) || (b.gf - a.gf) || a.name.localeCompare(b.name, 'ja');
+  });
+}
+
+// 返り値: { 'Aグループ': [rows...], 'Bグループ': [...], '': [グループ未設定] }
+function computeStandings(cat) {
+  const teams  = state.teams.filter(t => t.category === cat);
+  const prelim = state.matches.filter(m => m.category === cat && !isKnockoutMatch(m));
+  const done   = prelim.filter(m => m.status === 'done');
+  const groupOf = {};
+  prelim.forEach(m => {
+    if (!m.group) return;
+    if (m.homeId) groupOf[m.homeId] = m.group;
+    if (m.awayId) groupOf[m.awayId] = m.group;
+  });
+  const groups = {};
+  teams.forEach(t => { const g = groupOf[t.id] || ''; (groups[g] = groups[g] || []).push(t); });
+  const result = {};
+  Object.keys(groups).sort().forEach(g => {
+    const stats = {};
+    groups[g].forEach(t => { stats[t.id] = { id: t.id, name: t.name, played: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0 }; });
+    done.forEach(m => {
+      if (!stats[m.homeId] || !stats[m.awayId]) return;
+      stats[m.homeId].played++; stats[m.awayId].played++;
+      stats[m.homeId].gf += m.scoreHome; stats[m.homeId].ga += m.scoreAway;
+      stats[m.awayId].gf += m.scoreAway; stats[m.awayId].ga += m.scoreHome;
+      if (m.scoreHome > m.scoreAway)      { stats[m.homeId].w++; stats[m.awayId].l++; stats[m.homeId].pts += 3; }
+      else if (m.scoreHome < m.scoreAway) { stats[m.awayId].w++; stats[m.homeId].l++; stats[m.awayId].pts += 3; }
+      else { stats[m.homeId].d++; stats[m.awayId].d++; stats[m.homeId].pts++; stats[m.awayId].pts++; }
+    });
+    result[g] = sortStandings(Object.values(stats), done, state.settings.tiebreak || 'gd');
+  });
+  return result;
+}
+
+// ============================================================
+// ███ BRACKET MODULE（決勝トーナメント）
+// ------------------------------------------------------------
+// 試合オブジェクトの追加項目:
+//   round            1=1回戦 … 最終=決勝（3位決定戦も最終ラウンド）
+//   bracketIndex     ラウンド内の並び順
+//   nextMatchId/nextSlot            勝者の進出先 ('home'|'away')
+//   loserNextMatchId/loserNextSlot  敗者の進出先（3位決定戦）
+//   homeSeed/awaySeed  {group, rank} 予選順位からの割当
+//   isThirdPlace     3位決定戦フラグ
+//   pkHome/pkAway    PK戦スコア
+// ============================================================
+function bracketMatches(cat) {
+  return state.matches
+    .filter(m => m.category === cat && m.round !== undefined && m.round !== null)
+    .sort((a, b) => a.round - b.round || (a.isThirdPlace ? 1 : 0) - (b.isThirdPlace ? 1 : 0) || (a.bracketIndex || 0) - (b.bracketIndex || 0));
+}
+
+function bracketTotalRounds(list) {
+  return list.filter(m => !m.isThirdPlace).reduce((mx, m) => Math.max(mx, m.round), 0);
+}
+
+function roundName(round, total, isThird) {
+  if (isThird) return '3位決定戦';
+  const d = total - round;
+  if (d === 0) return '決勝';
+  if (d === 1) return '準決勝';
+  if (d === 2) return '準々決勝';
+  return `${round}回戦`;
+}
+
+function seedLabel(seed) {
+  if (!seed) return '';
+  const g = seed.group ? seed.group.replace(/グループ$/, '') : '';
+  return `${g}${g ? '組' : ''}${seed.rank}位`;
+}
+
+function matchWinner(m) {
+  if (m.status !== 'done') return null;
+  if (m.scoreHome > m.scoreAway) return m.homeId || null;
+  if (m.scoreAway > m.scoreHome) return m.awayId || null;
+  if (m.pkHome != null && m.pkAway != null && m.pkHome !== m.pkAway) return m.pkHome > m.pkAway ? m.homeId : m.awayId;
+  return null;
+}
+function matchLoser(m) {
+  const w = matchWinner(m);
+  if (!w) return null;
+  return w === m.homeId ? (m.awayId || null) : (m.homeId || null);
+}
+
+function renderBracketAdmin() {
+  const sel = document.getElementById('br-cat');
+  const cats = state.settings.categories || [];
+  const prev = sel.value;
+  sel.innerHTML = cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  if (cats.includes(prev)) sel.value = prev;
+  const cat = sel.value;
+  const body = document.getElementById('br-body');
+  if (!cat) { body.innerHTML = '<div class="empty-state"><div class="empty-icon">🏆</div><p>先に設定でカテゴリーを登録してください</p></div>'; return; }
+
+  const list = bracketMatches(cat);
+  if (list.length === 0) { body.innerHTML = bracketGeneratorHtml(cat); return; }
+
+  const total = bracketTotalRounds(list);
+  const standings = computeStandings(cat);
+  const groups = Object.keys(standings).filter(Boolean);
+  const teams = state.teams.filter(t => t.category === cat);
+  const prelim = state.matches.filter(m => m.category === cat && !isKnockoutMatch(m));
+  const prelimDone = prelim.length > 0 && prelim.every(m => m.status === 'done');
+  const doneCount = list.filter(m => m.status === 'done').length;
+
+  const slotSelect = (m, side) => {
+    const seed = m[side + 'Seed'];
+    const teamId = m[side + 'Id'];
+    const current = seed ? `seed:${seed.group}:${seed.rank}` : (teamId ? `team:${teamId}` : '');
+    const seedOpts = groups.map(g => {
+      const n = Math.max(4, (standings[g] || []).length);
+      return `<optgroup label="${esc(g)}">` + Array.from({ length: n }, (_, i) =>
+        `<option value="seed:${esc(g)}:${i + 1}" ${current === `seed:${g}:${i + 1}` ? 'selected' : ''}>${esc(g)} ${i + 1}位</option>`).join('') + '</optgroup>';
+    }).join('');
+    const teamOpts = `<optgroup label="チーム指定">` + teams.map(t =>
+      `<option value="team:${t.id}" ${current === `team:${t.id}` ? 'selected' : ''}>${esc(t.name)}</option>`).join('') + '</optgroup>';
+    const feeder = list.find(x => x.nextMatchId === m.id && x.nextSlot === side);
+    const loserFeeder = list.find(x => x.loserNextMatchId === m.id && x.loserNextSlot === side);
+    const hint = feeder ? `${esc(feeder.num)} の勝者` : loserFeeder ? `${esc(loserFeeder.num)} の敗者` : '';
+    const name = teamId ? (state.teams.find(t => t.id === teamId)?.name || '—') : '';
+    return `<div class="br-slot">
+      <select class="filter-select" style="width:100%;min-width:150px" onchange="setBracketSlot('${m.id}','${side}',this.value)">
+        <option value="">— 未定 —</option>${seedOpts}${teamOpts}
+      </select>
+      <div class="br-slot-hint">${name ? `<b>${esc(name)}</b>` : (seed ? `<span style="color:var(--orange)">${esc(seedLabel(seed))}（予選待ち）</span>` : '')}${hint ? `<span style="color:var(--text3)"> ← ${hint}</span>` : ''}</div>
+    </div>`;
+  };
+
+  const rounds = {};
+  list.forEach(m => { const key = m.isThirdPlace ? 'third' : String(m.round); (rounds[key] = rounds[key] || []).push(m); });
+  const order = [...Array.from({ length: total }, (_, i) => String(i + 1)), 'third'].filter(k => rounds[k]);
+
+  body.innerHTML = `
+    <div class="stats-row">
+      <div class="stat-card"><div class="stat-label">試合数</div><div class="stat-value blue">${list.length}</div></div>
+      <div class="stat-card"><div class="stat-label">終了</div><div class="stat-value green">${doneCount}</div></div>
+      <div class="stat-card"><div class="stat-label">予選</div><div class="stat-value" style="font-size:14px;color:${prelimDone ? 'var(--green)' : 'var(--orange)'}">${prelim.length === 0 ? '予選なし' : prelimDone ? '全試合終了' : `${prelim.filter(m => m.status === 'done').length}/${prelim.length} 終了`}</div></div>
+    </div>
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px">
+      <button class="btn btn-primary" onclick="applySeeds()">📊 予選結果を反映（順位 → チーム名）</button>
+      <button class="btn btn-secondary" onclick="advanceBracket(true)">➡️ 勝者を次の試合へ</button>
+      <button class="btn btn-secondary" onclick="showScreen('matches')">⚽ 試合管理で編集</button>
+      <button class="btn btn-danger" onclick="deleteBracket()">🗑️ トーナメント削除</button>
+    </div>
+    ${prelim.length > 0 && !prelimDone ? '<div class="alert alert-info"><span>ℹ️</span><div>予選が全て終了したら「予選結果を反映」を押すと、1回戦の枠に順位どおりチーム名が入ります。途中でも押せます（現時点の順位で仮に入ります）。</div></div>' : ''}
+    ${order.map(key => {
+      const ms = rounds[key];
+      const title = key === 'third' ? '3位決定戦' : roundName(Number(key), total, false);
+      return `<h3 style="font-size:14px;margin:18px 0 8px;color:var(--accent);letter-spacing:0.08em">${title}</h3>
+      <div class="table-wrap"><table>
+        <thead><tr><th style="width:60px">試合</th><th style="width:150px">日時 / コート</th><th>ホーム</th><th style="width:90px;text-align:center">スコア</th><th>アウェイ</th><th style="width:170px">操作</th></tr></thead>
+        <tbody>${ms.map(m => {
+          const st = m.status === 'live' ? '<span class="badge badge-green">● 進行中</span>' : m.status === 'done' ? '<span class="badge badge-gray">終了</span>' : '<span class="badge badge-blue">予定</span>';
+          const pk = (m.pkHome != null && m.pkAway != null) ? `<div style="font-size:10px;color:var(--text3)">PK ${m.pkHome}-${m.pkAway}</div>` : '';
+          return `<tr>
+            <td style="font-weight:700">${esc(m.num)}</td>
+            <td style="font-size:12px;color:var(--text2)">${m.date ? m.date.slice(5).replace('-', '/') + ' ' : ''}${m.time || '—'}<br>${esc(m.court || '')}</td>
+            <td>${slotSelect(m, 'home')}</td>
+            <td style="text-align:center;font-family:'Space Mono',monospace;font-weight:700">${m.status !== 'scheduled' ? `${m.scoreHome} - ${m.scoreAway}` : '—'}${pk}<div style="margin-top:4px">${st}</div></td>
+            <td>${slotSelect(m, 'away')}</td>
+            <td><div style="display:flex;gap:6px;flex-wrap:wrap">
+              <button class="btn btn-secondary btn-sm" onclick="openScoreModal('${m.id}')">📝 結果</button>
+              <button class="btn btn-secondary btn-sm" onclick="openMatchModal('${m.id}')">編集</button>
+            </div></td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table></div>`;
+    }).join('')}
+    <style>
+      .br-slot-hint { font-size: 11px; margin-top: 4px; line-height: 1.4; min-height: 14px; }
+    </style>`;
+}
+
+function bracketGeneratorHtml(cat) {
+  const standings = computeStandings(cat);
+  const groups = Object.keys(standings).filter(Boolean);
+  const dates = state.settings.dates || [];
+  const lastDate = dates[dates.length - 1] || state.settings.date || '';
+  const teamCount = state.teams.filter(t => t.category === cat).length;
+  return `
+    <div class="settings-section">
+      <h3>「${esc(cat)}」のトーナメント表を作成</h3>
+      <div class="alert alert-info">
+        <span>ℹ️</span>
+        <div>${groups.length
+          ? `予選グループ（${groups.map(esc).join(' / ')}）が登録されています。作成時に「A組1位 vs B組2位」のように枠を自動で割り当てます。予選終了後に「予選結果を反映」を押すとチーム名が入り、以降は結果入力のたびに勝者が自動で次の試合へ進みます。`
+          : `予選グループが無いため、枠は空で作成されます。作成後に各枠のプルダウンからチームを選んでください（登録チーム: ${teamCount}）。`}
+        </div>
+      </div>
+      <div class="form-grid">
+        <div class="form-group">
+          <label>出場チーム数</label>
+          <select id="br-size">
+            <option value="2">2（決勝のみ）</option>
+            <option value="4" ${groups.length === 2 || groups.length === 4 ? 'selected' : ''}>4（準決勝から）</option>
+            <option value="8" ${groups.length !== 2 && groups.length !== 4 ? 'selected' : ''}>8（準々決勝から）</option>
+            <option value="16">16</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label>3位決定戦</label>
+          <select id="br-third"><option value="1">あり</option><option value="0">なし</option></select>
+        </div>
+        <div class="form-group">
+          <label>日付</label>
+          <input type="date" id="br-date" value="${esc(lastDate)}">
+        </div>
+        <div class="form-group">
+          <label>開始時刻</label>
+          <input type="time" id="br-start" value="13:00">
+        </div>
+        <div class="form-group">
+          <label>1試合の枠（分・試合時間＋インターバル）</label>
+          <input type="number" id="br-slot" value="40" min="10" max="180">
+        </div>
+        <div class="form-group">
+          <label>使用コート数</label>
+          <input type="number" id="br-courts" value="${Number(state.settings.courts) || 1}" min="1" max="20">
+        </div>
+      </div>
+      <button class="btn btn-primary" style="margin-top:14px" onclick="generateBracket()">🏆 トーナメント表を作成</button>
+    </div>`;
+}
+
+function generateBracket() {
+  const cat    = document.getElementById('br-cat').value;
+  const size   = Number(document.getElementById('br-size').value);
+  const third  = document.getElementById('br-third').value === '1';
+  const date   = document.getElementById('br-date').value;
+  const start  = document.getElementById('br-start').value || '13:00';
+  const slot   = Number(document.getElementById('br-slot').value) || 40;
+  const courts = Math.max(1, Number(document.getElementById('br-courts').value) || 1);
+  if (!cat) { showToast('カテゴリーを選択してください', 'warn'); return; }
+  if (bracketMatches(cat).length) { showToast('既にトーナメント表があります。先に削除してください', 'warn'); return; }
+
+  const rounds = Math.round(Math.log2(size));
+  const existingNums = new Set(state.matches.map(m => m.num));
+  let n = 1;
+  const nextNum = () => { let s; do { s = `K${String(n++).padStart(2, '0')}`; } while (existingNums.has(s)); return s; };
+  const base = () => ({
+    id: uid(), category: cat, homeId: '', awayId: '', status: 'scheduled', group: '決勝トーナメント',
+    scoreHome: 0, scoreAway: 0, referee: {}, date,
+    nextMatchId: '', nextSlot: '', homeSeed: null, awaySeed: null, isThirdPlace: false
+  });
+
+  let minutes = timeToMinutes(start);
+  const byRound = [];
+  for (let r = 1; r <= rounds; r++) {
+    const count = size / Math.pow(2, r);
+    const arr = [];
+    for (let i = 0; i < count; i++) {
+      arr.push({ ...base(), num: nextNum(), round: r, bracketIndex: i,
+        time: minutesToTime(minutes + Math.floor(i / courts) * slot), court: `コート${(i % courts) + 1}` });
+    }
+    minutes += Math.ceil(count / courts) * slot;
+    byRound.push(arr);
+  }
+  for (let r = 0; r < rounds - 1; r++) {
+    byRound[r].forEach((m, i) => {
+      const nxt = byRound[r + 1][Math.floor(i / 2)];
+      m.nextMatchId = nxt.id; m.nextSlot = i % 2 === 0 ? 'home' : 'away';
+    });
+  }
+  const all = byRound.flat();
+  if (third && rounds >= 2) {
+    const final = byRound[rounds - 1][0];
+    const tp = { ...base(), num: nextNum(), round: rounds, bracketIndex: 1, isThirdPlace: true, group: '3位決定戦',
+      time: courts > 1 ? final.time : minutesToTime(timeToMinutes(final.time) + slot), court: `コート${courts > 1 ? 2 : 1}` };
+    if (courts === 1) { /* 決勝を後ろにずらす */ final.time = tp.time; tp.time = minutesToTime(timeToMinutes(final.time) - slot); }
+    byRound[rounds - 2].forEach((m, i) => { m.loserNextMatchId = tp.id; m.loserNextSlot = i === 0 ? 'home' : 'away'; });
+    all.push(tp);
+  }
+
+  // 予選グループから1回戦の枠を自動割当
+  const groups = Object.keys(computeStandings(cat)).filter(Boolean);
+  autoSeedFirstRound(byRound[0], groups, size);
+
+  state.matches.push(...all);
+  applySeedsSilently(cat);
+  updateHomeBadges();
+  scheduleSave();
+  renderBracketAdmin();
+  showToast(`${all.length}試合のトーナメント表を作成しました`, 'success');
+}
+
+// 1回戦の枠割当: 各組の通過数 k = size / G
+//   k=1: A1 vs B1, C1 vs D1 …
+//   k=2: A1 vs B2, B1 vs A2, C1 vs D2, D1 vs C2 …（同組は決勝まで当たらない）
+//   その他: 1位→2位→…の順に上から詰める（あとで手動調整）
+function autoSeedFirstRound(firstRound, groups, size) {
+  const G = groups.length;
+  if (G === 0) return;
+  const k = size / G;
+  const seeds = [];
+  if (k === 1) {
+    groups.forEach(g => seeds.push({ group: g, rank: 1 }));
+  } else if (k === 2 && G % 2 === 0) {
+    for (let i = 0; i < G; i += 2) {
+      const a = groups[i], b = groups[i + 1];
+      seeds.push({ group: a, rank: 1 }, { group: b, rank: 2 }, { group: b, rank: 1 }, { group: a, rank: 2 });
+    }
+  } else {
+    const per = Math.max(1, Math.floor(k));
+    for (let r = 1; r <= per; r++) groups.forEach(g => seeds.push({ group: g, rank: r }));
+  }
+  firstRound.forEach((m, i) => {
+    m.homeSeed = seeds[i * 2] || null;
+    m.awaySeed = seeds[i * 2 + 1] || null;
+  });
+}
+
+function setBracketSlot(matchId, side, value) {
+  const m = state.matches.find(x => x.id === matchId);
+  if (!m) return;
+  if (!value) { m[side + 'Seed'] = null; m[side + 'Id'] = ''; }
+  else if (value.startsWith('team:')) { m[side + 'Seed'] = null; m[side + 'Id'] = value.slice(5); }
+  else if (value.startsWith('seed:')) {
+    const [, group, rank] = value.split(':');
+    m[side + 'Seed'] = { group, rank: Number(rank) };
+    m[side + 'Id'] = resolveSeed(m.category, m[side + 'Seed']) || '';
+  }
+  scheduleSave();
+  renderBracketAdmin();
+}
+
+function resolveSeed(cat, seed, standings) {
+  if (!seed) return null;
+  const st = standings || computeStandings(cat);
+  const rows = st[seed.group] || [];
+  return rows[seed.rank - 1]?.id || null;
+}
+
+function applySeedsSilently(cat) {
+  const standings = computeStandings(cat);
+  let filled = 0;
+  bracketMatches(cat).forEach(m => {
+    ['home', 'away'].forEach(side => {
+      const seed = m[side + 'Seed'];
+      if (!seed) return;
+      const id = resolveSeed(cat, seed, standings);
+      if (id && m[side + 'Id'] !== id) { m[side + 'Id'] = id; filled++; }
+    });
+  });
+  return filled;
+}
+
+function applySeeds() {
+  const cat = document.getElementById('br-cat').value;
+  const prelim = state.matches.filter(m => m.category === cat && !isKnockoutMatch(m));
+  const pending = prelim.filter(m => m.status !== 'done').length;
+  const run = () => {
+    const filled = applySeedsSilently(cat);
+    const moved = advanceBracket(false);
+    scheduleSave();
+    renderBracketAdmin();
+    showToast(filled ? `${filled}枠にチーム名を反映しました` : '反映する枠がありません（既に最新です）', filled ? 'success' : 'warn');
+  };
+  if (pending > 0) showConfirm('予選が未終了です', `予選 ${pending} 試合が未終了です。現時点の順位で仮に反映しますか？（予選終了後にもう一度押せば更新されます）`, run);
+  else run();
+}
+
+// 終了した試合の勝者（敗者）を次の試合の枠へ。戻り値: 更新した枠数
+function advanceBracket(showMsg) {
+  let moved = 0;
+  const ko = state.matches.filter(m => m.round !== undefined && m.round !== null);
+  ko.forEach(src => {
+    const feed = (targetId, slot, teamId) => {
+      if (!targetId) return;
+      const t = state.matches.find(x => x.id === targetId);
+      if (!t) return;
+      const key = slot + 'Id';
+      if (src.status === 'done' && teamId) {
+        if (t[key] !== teamId) { t[key] = teamId; moved++; }
+      } else {
+        // 取り消し: この枠が src の出場チームで埋まっていたら空に戻す
+        if (t[key] && (t[key] === src.homeId || t[key] === src.awayId)) { t[key] = ''; moved++; }
+      }
+    };
+    feed(src.nextMatchId, src.nextSlot, matchWinner(src));
+    feed(src.loserNextMatchId, src.loserNextSlot, matchLoser(src));
+  });
+  if (showMsg) {
+    scheduleSave();
+    renderBracketAdmin();
+    showToast(moved ? `${moved}枠を更新しました` : '更新する枠はありません', moved ? 'success' : 'warn');
+  }
+  return moved;
+}
+
+function deleteBracket() {
+  const cat = document.getElementById('br-cat').value;
+  const list = bracketMatches(cat);
+  showConfirm('トーナメント削除', `「${cat}」の決勝トーナメント ${list.length} 試合を削除します。よろしいですか？`, () => {
+    const ids = new Set(list.map(m => m.id));
+    state.matches = state.matches.filter(m => !ids.has(m.id));
+    updateHomeBadges();
+    scheduleSave();
+    renderBracketAdmin();
+    showToast('トーナメント表を削除しました');
+  });
+}
 
 // ============================================================
 // ███████╗ WIZARD MODULE ██████████████████████████████████

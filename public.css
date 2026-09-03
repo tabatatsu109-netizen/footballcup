@@ -633,6 +633,114 @@ img { max-width: 100%; display: block; }
 }
 .admin-link:hover { color: var(--accent); border-color: var(--accent); }
 
+/* ================================================================
+   MY TEAM CARD（ホーム最上部）
+   ================================================================ */
+.myteam-card {
+  margin: 18px 0 6px;
+  background: linear-gradient(135deg, var(--bg3), rgba(0,212,255,0.06));
+  border: 1px solid rgba(0,212,255,0.35);
+  border-radius: var(--radius);
+  box-shadow: var(--glow);
+  padding: 14px 16px 12px;
+}
+.myteam-card.pick { border-style: dashed; box-shadow: none; background: var(--bg2); }
+.myteam-pick-title { font-family: var(--font-display); font-size: 15px; letter-spacing: 0.06em; color: var(--accent); margin-bottom: 4px; }
+.myteam-pick-sub { font-size: 12px; color: var(--text2); margin-bottom: 10px; line-height: 1.55; }
+.myteam-select {
+  width: 100%; font-family: inherit; font-size: 15px; color: var(--text);
+  background: var(--bg4); border: 1px solid var(--border2); border-radius: var(--radius-xs);
+  padding: 11px 12px; appearance: auto;
+}
+.myteam-select:focus { outline: none; border-color: var(--accent); }
+.myteam-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.myteam-title { display: flex; align-items: baseline; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.myteam-star { color: var(--yellow); font-size: 14px; }
+.myteam-name { font-size: 16px; font-weight: 900; }
+.myteam-cat { font-size: 11px; color: var(--text3); }
+.myteam-change {
+  background: none; border: 1px solid var(--border); color: var(--text3);
+  border-radius: 20px; padding: 4px 11px; font-size: 11px; font-family: inherit; cursor: pointer; flex-shrink: 0; transition: var(--tr);
+}
+.myteam-change:hover { color: var(--accent); border-color: var(--accent); }
+.myteam-next { background: rgba(0,0,0,0.25); border-radius: var(--radius-sm); padding: 12px 14px; }
+.myteam-next.live { background: rgba(0,230,118,0.08); box-shadow: inset 0 0 0 1px rgba(0,230,118,0.3); }
+.myteam-next-label { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--text3); margin-bottom: 8px; flex-wrap: wrap; }
+.myteam-stage { color: var(--text2); }
+.myteam-num { font-family: var(--font-mono); }
+.myteam-next-main { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+.myteam-when { font-family: var(--font-display); font-size: 34px; font-weight: 600; letter-spacing: 0.02em; line-height: 1; font-variant-numeric: tabular-nums; }
+.myteam-court { font-size: 15px; font-weight: 700; color: var(--accent); }
+.myteam-opp { margin-top: 8px; font-size: 15px; color: var(--text2); display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.myteam-opp b { color: var(--text); font-size: 17px; }
+.myteam-score { font-family: var(--font-mono); font-size: 22px; font-weight: 700; color: var(--green); margin-left: auto; }
+.myteam-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; flex-wrap: wrap; font-size: 12px; }
+.myteam-last { color: var(--text3); }
+.myteam-last b { color: var(--text2); }
+.myteam-link { color: var(--accent); font-weight: 700; margin-left: auto; }
+
+/* ---- filter: my team ---- */
+.filter-tab.mine { border-color: rgba(255,214,0,0.5); color: var(--yellow); }
+.filter-tab.mine.active { background: var(--yellow); border-color: var(--yellow); color: #000; }
+.schedule-card.mine { border-color: rgba(255,214,0,0.5); box-shadow: inset 3px 0 0 var(--yellow); }
+
+/* ================================================================
+   TODAY LIST（ホーム）
+   ================================================================ */
+.today-summary { font-size: 12px; color: var(--text3); margin: -6px 0 10px; }
+.today-list { display: flex; flex-direction: column; gap: 4px; }
+.today-row {
+  display: grid; grid-template-columns: 48px 62px 1fr auto; gap: 10px; align-items: center;
+  padding: 9px 12px; background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius-xs);
+  font-size: 13px;
+}
+.today-row.live { border-color: rgba(0,230,118,0.4); background: rgba(0,230,118,0.05); }
+.today-row.mine { box-shadow: inset 3px 0 0 var(--yellow); }
+.today-time { font-family: var(--font-mono); font-weight: 700; font-variant-numeric: tabular-nums; }
+.today-court { font-size: 11px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.today-teams { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-cat { font-size: 10px; color: var(--text3); }
+.more-link { display: block; text-align: center; padding: 10px; font-size: 12px; color: var(--accent); font-weight: 700; }
+
+/* ================================================================
+   BRACKET（決勝トーナメント）
+   ================================================================ */
+.bracket-block + .bracket-block { margin-top: 28px; padding-top: 22px; border-top: 1px solid var(--border); }
+.bracket-cat { font-family: var(--font-display); font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
+.bracket-champion {
+  display: inline-flex; align-items: center; gap: 6px; margin-bottom: 14px;
+  background: var(--yellow2); border: 1px solid rgba(255,214,0,0.45); color: var(--yellow);
+  border-radius: 20px; padding: 6px 14px; font-size: 13px;
+}
+.bracket-champion b { color: var(--text); font-size: 15px; }
+.bracket { display: flex; flex-direction: column; gap: 18px; }
+.br-round-title {
+  font-family: var(--font-display); font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--text2); padding-bottom: 6px; margin-bottom: 8px; border-bottom: 1px solid var(--border);
+}
+.br-round-matches { display: flex; flex-direction: column; gap: 8px; }
+.br-match { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.br-match.live { border-color: rgba(0,230,118,0.45); }
+.br-meta { display: flex; align-items: center; gap: 10px; padding: 6px 12px; font-size: 10.5px; color: var(--text3); font-family: var(--font-mono); border-bottom: 1px solid var(--border); }
+.br-meta .live-badge { margin-left: auto; }
+.br-team { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; font-size: 14px; font-weight: 600; }
+.br-team + .br-team { border-top: 1px dashed var(--border); }
+.br-team.tbd { color: var(--text3); font-weight: 400; }
+.br-team.win { color: var(--text); background: linear-gradient(90deg, rgba(0,230,118,0.10), transparent); }
+.br-team.win .br-score { color: var(--green); }
+.br-match.done .br-team:not(.win):not(.tbd) { color: var(--text2); }
+.br-team.mine .br-team-name::before { content: '★ '; color: var(--yellow); }
+.br-team-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.br-score { font-family: var(--font-mono); font-weight: 700; font-size: 16px; min-width: 1.2em; text-align: right; display: flex; align-items: center; gap: 6px; }
+.br-pk { font-size: 10px; color: var(--text3); font-weight: 400; }
+
+@media (min-width: 900px) {
+  .bracket { flex-direction: row; align-items: stretch; gap: 14px; overflow-x: auto; padding-bottom: 6px; }
+  .br-round { flex: 1 1 0; min-width: 210px; display: flex; flex-direction: column; }
+  .br-round.third { flex: 0 0 210px; border-left: 1px dashed var(--border); padding-left: 14px; }
+  .br-round-matches { flex: 1; justify-content: space-around; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tab-panel.active, .pulse-dot, .sync-dot.loading, .emg-item { animation: none; }
 }

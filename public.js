@@ -9,6 +9,7 @@
 const LSKEY_DATA = 'tm_public_cache';
 const LSKEY_TAB  = 'tm_public_tab';
 const LSKEY_DAY  = 'tm_public_day';
+const LSKEY_TEAM = 'tm_my_team';
 const TABS = ['home', 'schedule', 'standings', 'venue', 'info'];
 
 // ---- STATE ----
@@ -16,6 +17,8 @@ let D = emptyData();
 let activeDay = 'all';    // 'all' | 'YYYY-MM-DD'
 let schedCat  = 'all';
 let standCat  = 'all';
+let schedMine = false;    // 日程を「マイチームのみ」に絞る
+let myTeamId  = null;     // 端末に保存したマイチーム
 let dbRef = null;
 
 function emptyData() {
@@ -50,6 +53,7 @@ function normalize(raw) {
 // ================================================================
 document.addEventListener('DOMContentLoaded', () => {
   tryLoadLocal();
+  try { myTeamId = localStorage.getItem(LSKEY_TEAM) || null; } catch (e) {}
   initTabs();
   initDayFilter();
   renderAll();
@@ -219,16 +223,20 @@ function bindUI() {
 // ================================================================
 function renderAll() {
   window.D = D;
+  if (myTeamId && !teamById(myTeamId) && (D.teams || []).length) { /* チームが消えた場合は選び直し */ }
   renderTopbar();
   renderEmergencyBanner();
   renderHero();
+  renderMyTeam();
   renderLive();
+  renderToday();
   renderNotices();
   renderResults();
   renderDayFilters();
   renderCategoryFilters();
   renderSchedule();
   renderStandings();
+  renderBracket();
   renderVenue();
   renderOverview();
   renderPhotos();
@@ -339,8 +347,8 @@ function renderLive() {
 }
 
 function buildMatchCard(m, type) {
-  const homeName = teamById(m.homeId)?.name || '—';
-  const awayName = teamById(m.awayId)?.name || '—';
+  const homeName = slotName(m, 'home');
+  const awayName = slotName(m, 'away');
   const hasScore = m.status !== 'scheduled';
   const badgeHtml = type === 'live'
     ? '<span class="live-badge live"><span class="pulse-dot"></span> LIVE</span>'
@@ -378,15 +386,28 @@ function renderCategoryFilters() {
   [['sched-filters', schedCat], ['stand-filters', standCat]].forEach(([id, current]) => {
     const el = document.getElementById(id);
     if (!el) return;
-    if (cats.length <= 1) { el.innerHTML = ''; return; }
-    el.innerHTML = `<button class="filter-tab ${current === 'all' ? 'active' : ''}" onclick="setCatFilter('${id}','all')">すべて</button>`
-      + cats.map(c => `<button class="filter-tab ${current === c ? 'active' : ''}" onclick="setCatFilter('${id}',${JSON.stringify(c)})">${esc(c)}</button>`).join('');
+    const mineOn = id === 'sched-filters' && schedMine;
+    let html = '';
+    if (id === 'sched-filters' && myTeamId && teamById(myTeamId)) {
+      html += `<button class="filter-tab mine ${schedMine ? 'active' : ''}" onclick="toggleSchedMine()">★ マイチーム</button>`;
+    }
+    if (cats.length > 1) {
+      html += `<button class="filter-tab ${current === 'all' && !mineOn ? 'active' : ''}" onclick="setCatFilter('${id}','all')">すべて</button>`
+        + cats.map(c => `<button class="filter-tab ${current === c && !mineOn ? 'active' : ''}" onclick="setCatFilter('${id}',${JSON.stringify(c)})">${esc(c)}</button>`).join('');
+    }
+    el.innerHTML = html;
   });
 }
 
 function setCatFilter(containerId, cat) {
-  if (containerId === 'sched-filters') { schedCat = cat; renderCategoryFilters(); renderSchedule(); }
-  if (containerId === 'stand-filters') { standCat = cat; renderCategoryFilters(); renderStandings(); }
+  if (containerId === 'sched-filters') { schedCat = cat; schedMine = false; renderCategoryFilters(); renderSchedule(); }
+  if (containerId === 'stand-filters') { standCat = cat; renderCategoryFilters(); renderStandings(); renderBracket(); }
+}
+
+function toggleSchedMine() {
+  schedMine = !schedMine;
+  renderCategoryFilters();
+  renderSchedule();
 }
 
 // ================================================================
@@ -396,34 +417,39 @@ function renderSchedule() {
   const el = document.getElementById('schedule-cards');
   if (!el) return;
   let matches = [...(D.matches || [])];
-  if (schedCat !== 'all') matches = matches.filter(m => m.category === schedCat);
-  if (activeDay !== 'all') matches = matches.filter(m => (m.date || '') === activeDay || (!m.date && tournamentDays()[0] === activeDay));
+  const mineMode = schedMine && myTeamId && teamById(myTeamId);
+  if (mineMode) {
+    matches = matches.filter(m => m.homeId === myTeamId || m.awayId === myTeamId);
+  } else {
+    if (schedCat !== 'all') matches = matches.filter(m => m.category === schedCat);
+    if (activeDay !== 'all') matches = matches.filter(m => (m.date || '') === activeDay || (!m.date && tournamentDays()[0] === activeDay));
+  }
   matches.sort(byDateTime);
 
   if (matches.length === 0) {
-    el.innerHTML = '<div class="empty"><div class="empty-icon">📋</div><p>この条件の試合はありません</p></div>';
+    el.innerHTML = `<div class="empty"><div class="empty-icon">📋</div><p>${mineMode ? 'マイチームの試合はまだ登録されていません' : 'この条件の試合はありません'}</p></div>`;
     return;
   }
   const statusLabel = { live: '進行中', done: '終了', scheduled: '予定' };
   const statusClass = { live: 'status-live', done: 'status-done', scheduled: '' };
   const badgeCls    = { live: 'badge-live', done: 'badge-done', scheduled: 'badge-scheduled' };
 
-  // 全日程表示のときは日付見出しを挟む
+  // 全日程表示・マイチーム表示のときは日付見出しを挟む
   let lastDate = null;
-  const showHeaders = activeDay === 'all' && tournamentDays().length > 1;
+  const showHeaders = (mineMode || activeDay === 'all') && tournamentDays().length > 1;
   el.innerHTML = matches.map(m => {
     let header = '';
     if (showHeaders && m.date !== lastDate) {
       lastDate = m.date;
       header = `<div class="day-heading">${m.date ? fmtDateJa(m.date) : '日付未設定'}</div>`;
     }
-    const home = teamById(m.homeId)?.name || '—';
-    const away = teamById(m.awayId)?.name || '—';
+    const home = slotName(m, 'home');
+    const away = slotName(m, 'away');
     const s = m.status || 'scheduled';
     const scoreHtml = s !== 'scheduled'
       ? `<span class="sc-score scored">${m.scoreHome} - ${m.scoreAway}</span>`
       : `<span class="sc-score pending">—</span>`;
-    return header + `<div class="schedule-card ${statusClass[s] || ''}">
+    return header + `<div class="schedule-card ${statusClass[s] || ''} ${isMine(m) ? 'mine' : ''}">
       <span class="sc-num">${esc(m.num || '')}</span>
       <span class="sc-time">${m.time || '—'}</span>
       <span class="sc-court">${esc(m.court || '')}</span>
@@ -476,7 +502,7 @@ function renderStandings() {
         else if (m.scoreHome < m.scoreAway) { stats[m.awayId].w++; stats[m.homeId].l++; stats[m.awayId].pts += 3; }
         else { stats[m.homeId].d++; stats[m.awayId].d++; stats[m.homeId].pts++; stats[m.awayId].pts++; }
       });
-      const sorted = Object.values(stats).sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf || a.name.localeCompare(b.name, 'ja'));
+      const sorted = sortStandings(Object.values(stats), done, D.settings.tiebreak || 'gd');
       const heading = [cats.length > 1 ? cat : null, g || null].filter(Boolean).join(' · ');
       if (heading) rows.push(`<tr class="group-row"><td colspan="10">${esc(heading)}</td></tr>`);
       sorted.forEach((s, i) => {
@@ -494,10 +520,34 @@ function renderStandings() {
     });
   });
   el.innerHTML = rows.length ? rows.join('') : '<tr><td colspan="10" class="empty-cell">まだ試合結果がありません</td></tr>';
+  const note = document.getElementById('standings-note');
+  if (note) note.textContent = '勝点3 / 引分1。順位は ' + ((D.settings.tiebreak === 'h2h') ? '勝点 → 直接対決 → 得失点差 → 総得点' : '勝点 → 得失点差 → 総得点') + ' の順で決定。決勝トーナメントは含みません。';
+}
+
+function sortStandings(rows, doneMatches, tiebreak) {
+  const h2h = (a, b) => {
+    let pa = 0, pb = 0, ga = 0, gb = 0;
+    doneMatches.forEach(m => {
+      const aHome = m.homeId === a.id && m.awayId === b.id;
+      const bHome = m.homeId === b.id && m.awayId === a.id;
+      if (!aHome && !bHome) return;
+      const sa = aHome ? m.scoreHome : m.scoreAway;
+      const sb = aHome ? m.scoreAway : m.scoreHome;
+      ga += sa; gb += sb;
+      if (sa > sb) pa += 3; else if (sb > sa) pb += 3; else { pa++; pb++; }
+    });
+    return (pb - pa) || ((gb - ga) - (ga - gb));
+  };
+  return rows.sort((a, b) => {
+    if (b.pts !== a.pts) return b.pts - a.pts;
+    if (tiebreak === 'h2h') { const r = h2h(a, b); if (r) return r; }
+    return ((b.gf - b.ga) - (a.gf - a.ga)) || (b.gf - a.gf) || a.name.localeCompare(b.name, 'ja');
+  });
 }
 
 function isKnockout(m) {
-  return /決勝|トーナメント|順位決定|準決勝|3位/.test(m.group || '') || /^K\d/.test(m.num || '');
+  return (m.round !== undefined && m.round !== null)
+    || /決勝|トーナメント|順位決定|準決勝|3位/.test(m.group || '') || /^K\d/.test(m.num || '');
 }
 
 // ================================================================
@@ -506,7 +556,8 @@ function isKnockout(m) {
 function renderResults() {
   const el = document.getElementById('results-grid');
   if (!el) return;
-  const done = (D.matches || []).filter(m => m.status === 'done').sort((a, b) => -byDateTime(a, b)).slice(0, 12);
+  const done = (D.matches || []).filter(m => m.status === 'done')
+    .sort((a, b) => ((b.finishedAt || 0) - (a.finishedAt || 0)) || -byDateTime(a, b)).slice(0, 12);
   if (done.length === 0) {
     el.innerHTML = '<div class="empty compact"><div class="empty-icon">🏆</div><p>まだ試合結果がありません</p></div>';
     return;
@@ -628,9 +679,243 @@ function renderSponsors() {
 }
 
 // ================================================================
+// MY TEAM（端末に保存。次の試合をホーム最上部に固定表示）
+// ================================================================
+function renderMyTeam() {
+  const el = document.getElementById('myteam-card');
+  if (!el) return;
+  const teams = D.teams || [];
+  const team = myTeamId ? teamById(myTeamId) : null;
+
+  if (!team) {
+    if (teams.length === 0) { el.innerHTML = ''; return; }
+    el.innerHTML = `<div class="myteam-card pick">
+      <div class="myteam-pick-title">★ あなたのチームを選ぶ</div>
+      <div class="myteam-pick-sub">次の試合の時間・コート・対戦相手を、いつでもここに表示します（この端末にだけ保存されます）</div>
+      ${teamSelectHtml('')}
+    </div>`;
+    return;
+  }
+
+  const mine = (D.matches || []).filter(m => m.homeId === team.id || m.awayId === team.id).sort(byDateTime);
+  const live = mine.find(m => m.status === 'live');
+  const next = live || mine.find(m => m.status === 'scheduled');
+  const last = mine.filter(m => m.status === 'done').sort((a, b) => ((b.finishedAt || 0) - (a.finishedAt || 0)) || -byDateTime(a, b))[0];
+  const multi = tournamentDays().length > 1;
+
+  let main;
+  if (next) {
+    const isHome = next.homeId === team.id;
+    const opp = slotName(next, isHome ? 'away' : 'home');
+    const when = `${multi && next.date ? fmtDayTab(next.date) + ' ' : ''}${next.time || '時間未定'}`;
+    const stage = stageLabel(next);
+    const score = live ? (isHome ? `${next.scoreHome} - ${next.scoreAway}` : `${next.scoreAway} - ${next.scoreHome}`) : '';
+    main = `<div class="myteam-next ${live ? 'live' : ''}">
+      <div class="myteam-next-label">
+        ${live ? '<span class="live-badge live"><span class="pulse-dot"></span> 試合中</span>' : '<span class="live-badge next">次の試合</span>'}
+        ${stage ? `<span class="myteam-stage">${esc(stage)}</span>` : ''}
+        ${next.num ? `<span class="myteam-num">${esc(next.num)}</span>` : ''}
+      </div>
+      <div class="myteam-next-main">
+        <div class="myteam-when">${esc(when)}</div>
+        <div class="myteam-court">${esc(next.court || 'コート未定')}</div>
+      </div>
+      <div class="myteam-opp">vs <b>${esc(opp)}</b>${score ? `<span class="myteam-score">${score}</span>` : ''}</div>
+    </div>`;
+  } else {
+    main = `<div class="myteam-next done">
+      <div class="myteam-next-label"><span class="live-badge done">予定なし</span></div>
+      <div class="myteam-opp">${mine.length ? '全ての試合が終了しました。お疲れさまでした！' : 'まだ試合が登録されていません'}</div>
+    </div>`;
+  }
+
+  let lastHtml = '';
+  if (last) {
+    const isHome = last.homeId === team.id;
+    const gf = isHome ? last.scoreHome : last.scoreAway, ga = isHome ? last.scoreAway : last.scoreHome;
+    const res = gf > ga ? '○ 勝ち' : gf < ga ? '● 負け' : '△ 引分';
+    lastHtml = `<div class="myteam-last">前の試合: <b>${res} ${gf}-${ga}</b> vs ${esc(slotName(last, isHome ? 'away' : 'home'))}</div>`;
+  }
+
+  el.innerHTML = `<div class="myteam-card">
+    <div class="myteam-head">
+      <div class="myteam-title"><span class="myteam-star">★</span><span class="myteam-name">${esc(team.name)}</span><span class="myteam-cat">${esc(team.category || '')}</span></div>
+      <button class="myteam-change" onclick="clearMyTeam()">変更</button>
+    </div>
+    ${main}
+    <div class="myteam-foot">
+      ${lastHtml}
+      <a href="#schedule" class="myteam-link" onclick="openMySchedule();return false;">全試合を見る →</a>
+    </div>
+  </div>`;
+}
+
+function teamSelectHtml(current) {
+  const cats = D.settings.categories || [];
+  const byCat = {};
+  (D.teams || []).forEach(t => { const c = t.category || ''; (byCat[c] = byCat[c] || []).push(t); });
+  const keys = [...cats.filter(c => byCat[c]), ...Object.keys(byCat).filter(c => !cats.includes(c))];
+  return `<select class="myteam-select" onchange="setMyTeam(this.value)" aria-label="マイチームを選択">
+    <option value="">チームを選択…</option>
+    ${keys.map(c => `<optgroup label="${esc(c || 'その他')}">${byCat[c].slice().sort((a, b) => a.name.localeCompare(b.name, 'ja'))
+      .map(t => `<option value="${esc(t.id)}" ${t.id === current ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>`).join('')}
+  </select>`;
+}
+
+function setMyTeam(id) {
+  myTeamId = id || null;
+  try { if (id) localStorage.setItem(LSKEY_TEAM, id); else localStorage.removeItem(LSKEY_TEAM); } catch (e) {}
+  if (!id) schedMine = false;
+  renderMyTeam();
+  renderToday();
+  renderCategoryFilters();
+  renderSchedule();
+  renderBracket();
+}
+function clearMyTeam() { setMyTeam(''); }
+
+function openMySchedule() {
+  schedMine = true;
+  showTab('schedule', true);
+  renderCategoryFilters();
+  renderSchedule();
+}
+
+function isMine(m) { return !!myTeamId && (m.homeId === myTeamId || m.awayId === myTeamId); }
+
+// ================================================================
+// TODAY（今日の試合・残り試合を上から）
+// ================================================================
+function renderToday() {
+  const el = document.getElementById('today-list');
+  const sec = document.getElementById('today-section');
+  const sum = document.getElementById('today-summary');
+  if (!el || !sec) return;
+  const days = tournamentDays();
+  const today = todayStr();
+  if (!days.includes(today)) { sec.style.display = 'none'; return; }
+  const list = (D.matches || []).filter(m => (m.date || days[0]) === today).sort(byDateTime);
+  sec.style.display = '';
+  const remaining = list.filter(m => m.status !== 'done');
+  if (sum) sum.textContent = `${fmtDateJa(today)} · 全${list.length}試合（終了 ${list.length - remaining.length} / 残り ${remaining.length}）`;
+  if (list.length === 0) { el.innerHTML = '<div class="empty compact"><p>本日の試合はありません</p></div>'; return; }
+  if (remaining.length === 0) { el.innerHTML = '<div class="empty compact"><div class="empty-icon">🏁</div><p>本日の試合はすべて終了しました</p></div>'; return; }
+  const show = remaining.slice(0, 10);
+  el.innerHTML = show.map(m => `<div class="today-row ${m.status === 'live' ? 'live' : ''} ${isMine(m) ? 'mine' : ''}">
+      <span class="today-time">${m.time || '—'}</span>
+      <span class="today-court">${esc(m.court || '')}</span>
+      <span class="today-teams">${esc(slotName(m, 'home'))} <span class="sc-vs">vs</span> ${esc(slotName(m, 'away'))}</span>
+      <span class="today-status">${m.status === 'live'
+        ? `<span class="badge badge-live">${m.scoreHome}-${m.scoreAway}</span>`
+        : `<span class="today-cat">${esc(m.category || '')}</span>`}</span>
+    </div>`).join('')
+    + (remaining.length > show.length
+      ? `<a class="more-link" href="#schedule" onclick="showTab('schedule',true);return false;">残り ${remaining.length - show.length} 試合を日程で見る →</a>`
+      : '');
+}
+
+// ================================================================
+// BRACKET（決勝トーナメント: スマホは縦積み、PCは横並び）
+// ================================================================
+function bracketList(cat) {
+  return (D.matches || [])
+    .filter(m => m.category === cat && m.round !== undefined && m.round !== null)
+    .sort((a, b) => a.round - b.round || (a.isThirdPlace ? 1 : 0) - (b.isThirdPlace ? 1 : 0) || (a.bracketIndex || 0) - (b.bracketIndex || 0));
+}
+function bracketTotalRounds(list) {
+  return list.filter(m => !m.isThirdPlace).reduce((mx, m) => Math.max(mx, m.round), 0);
+}
+function roundName(round, total, isThird) {
+  if (isThird) return '3位決定戦';
+  const d = total - round;
+  if (d === 0) return '決勝';
+  if (d === 1) return '準決勝';
+  if (d === 2) return '準々決勝';
+  return `${round}回戦`;
+}
+function stageLabel(m) {
+  if (m.round === undefined || m.round === null) return m.group || '';
+  return roundName(m.round, bracketTotalRounds(bracketList(m.category)), m.isThirdPlace);
+}
+function seedLabel(seed) {
+  if (!seed) return '';
+  const g = seed.group ? seed.group.replace(/グループ$/, '') : '';
+  return `${g}${g ? '組' : ''}${seed.rank}位`;
+}
+function matchWinner(m) {
+  if (m.status !== 'done') return null;
+  if (m.scoreHome > m.scoreAway) return m.homeId || null;
+  if (m.scoreAway > m.scoreHome) return m.awayId || null;
+  if (m.pkHome != null && m.pkAway != null && m.pkHome !== m.pkAway) return m.pkHome > m.pkAway ? m.homeId : m.awayId;
+  return null;
+}
+// 枠の表示名: チーム名 → 予選順位（A組1位）→ 進出元（K01の勝者）→ 未定
+function slotName(m, side) {
+  const t = teamById(m[side + 'Id']);
+  if (t) return t.name;
+  const seed = m[side + 'Seed'];
+  if (seed) return seedLabel(seed);
+  const all = D.matches || [];
+  const feeder = all.find(x => x.nextMatchId === m.id && x.nextSlot === side);
+  if (feeder) return `${feeder.num || ''}の勝者`;
+  const lf = all.find(x => x.loserNextMatchId === m.id && x.loserNextSlot === side);
+  if (lf) return `${lf.num || ''}の敗者`;
+  return '未定';
+}
+
+function renderBracket() {
+  const sec = document.getElementById('bracket-section');
+  const el = document.getElementById('bracket-body');
+  if (!sec || !el) return;
+  const cats = standCat === 'all' ? (D.settings.categories || []) : [standCat];
+  const blocks = [];
+  cats.forEach(cat => {
+    const list = bracketList(cat);
+    if (!list.length) return;
+    const total = bracketTotalRounds(list);
+    const rounds = {};
+    list.forEach(m => { const k = m.isThirdPlace ? 'third' : String(m.round); (rounds[k] = rounds[k] || []).push(m); });
+    const order = [...Array.from({ length: total }, (_, i) => String(i + 1)), 'third'].filter(k => rounds[k]);
+    const champion = (() => { const f = (rounds[String(total)] || [])[0]; const w = f && matchWinner(f); return w ? teamById(w) : null; })();
+    blocks.push(`<div class="bracket-block">
+      ${cats.length > 1 ? `<div class="bracket-cat">${esc(cat)}</div>` : ''}
+      ${champion ? `<div class="bracket-champion">🏆 優勝 <b>${esc(champion.name)}</b></div>` : ''}
+      <div class="bracket">
+        ${order.map(k => `<div class="br-round ${k === 'third' ? 'third' : ''}">
+          <div class="br-round-title">${k === 'third' ? '3位決定戦' : roundName(Number(k), total, false)}</div>
+          <div class="br-round-matches">${rounds[k].map(m => brMatchHtml(m)).join('')}</div>
+        </div>`).join('')}
+      </div>
+    </div>`);
+  });
+  if (!blocks.length) { sec.style.display = 'none'; return; }
+  sec.style.display = '';
+  el.innerHTML = blocks.join('');
+}
+
+function brMatchHtml(m) {
+  const w = matchWinner(m);
+  const hasPk = m.pkHome != null && m.pkAway != null;
+  const row = side => {
+    const id = m[side + 'Id'];
+    const known = !!teamById(id);
+    const score = m.status !== 'scheduled' ? m[side === 'home' ? 'scoreHome' : 'scoreAway'] : '';
+    const pk = hasPk ? `<span class="br-pk">PK${side === 'home' ? m.pkHome : m.pkAway}</span>` : '';
+    const cls = ['br-team', w && w === id ? 'win' : '', known ? '' : 'tbd', id && id === myTeamId ? 'mine' : ''].join(' ');
+    return `<div class="${cls}"><span class="br-team-name">${esc(slotName(m, side))}</span><span class="br-score">${pk}${score}</span></div>`;
+  };
+  const multi = tournamentDays().length > 1;
+  const meta = [multi && m.date ? fmtDayShort(m.date) : '', m.time || '', m.court || ''].filter(Boolean).join(' · ');
+  return `<div class="br-match ${m.status || 'scheduled'}">
+    <div class="br-meta"><span class="br-num">${esc(m.num || '')}</span><span>${esc(meta)}</span>${m.status === 'live' ? '<span class="live-badge live"><span class="pulse-dot"></span> LIVE</span>' : ''}</div>
+    ${row('home')}${row('away')}
+  </div>`;
+}
+
+// ================================================================
 // HELPERS
 // ================================================================
-function teamById(id) { return (D.teams || []).find(t => t.id === id) || null; }
+function teamById(id) { return id ? ((D.teams || []).find(t => t.id === id) || null) : null; }
 
 function byDateTime(a, b) {
   return ((a.date || '') + ' ' + (a.time || '99:99')).localeCompare((b.date || '') + ' ' + (b.time || '99:99')) || (a.num || '').localeCompare(b.num || '');

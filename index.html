@@ -76,6 +76,9 @@
   <!-- ============ HOME ============ -->
   <section class="tab-panel active" id="panel-home" role="tabpanel">
 
+    <!-- マイチーム（端末に保存。次の試合を最上部に固定） -->
+    <div id="myteam-card"></div>
+
     <section class="hero">
       <div class="hero-eyebrow">TOURNAMENT LIVE BOARD</div>
       <h1 class="hero-title" id="hero-title">TOURNAMENT</h1>
@@ -99,6 +102,16 @@
           <div id="next-matches"></div>
         </div>
       </div>
+    </section>
+
+    <!-- 今日の試合 -->
+    <section class="section" id="today-section" style="display:none">
+      <div class="section-header">
+        <h2 class="section-title">今日の試合</h2>
+        <a href="#schedule" class="filter-tab" onclick="showTab('schedule',true);return false;">日程を全て見る →</a>
+      </div>
+      <div class="today-summary" id="today-summary"></div>
+      <div class="today-list" id="today-list"></div>
     </section>
 
     <!-- お知らせ -->
@@ -158,7 +171,13 @@
           <tbody id="standings-body"></tbody>
         </table>
       </div>
-      <p class="table-note">勝点3 / 引分1。順位は 勝点 → 得失点差 → 総得点 の順で決定。</p>
+      <p class="table-note" id="standings-note"></p>
+    </section>
+
+    <!-- 決勝トーナメント -->
+    <section class="section" id="bracket-section" style="display:none">
+      <div class="section-header"><h2 class="section-title">決勝トーナメント</h2></div>
+      <div id="bracket-body"></div>
     </section>
   </section>
 
