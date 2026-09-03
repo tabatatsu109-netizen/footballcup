@@ -1,0 +1,16 @@
+{
+  "rules": {
+    "tournaments": {
+      "$tournamentId": {
+        "public": {
+          ".read": true,
+          ".write": "auth != null"
+        },
+        "admin": {
+          ".read": "auth != null",
+          ".write": "auth != null"
+        }
+      }
+    }
+  }
+}

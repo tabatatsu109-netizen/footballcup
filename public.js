@@ -1,310 +1,370 @@
 /* ================================================================
    TOURNAMENT LIVE BOARD — public.js
-   読み取り専用クライアント
+   読み取り専用クライアント（Firebase Realtime Database をリアルタイム購読）
    ================================================================ */
 
 'use strict';
 
 // ---- CONFIG ----
-const LSKEY_DATA    = 'tm_data';
-const LSKEY_PUB_CFG = 'tm_pub_config';
-const REFRESH_INTERVAL = 60 * 1000;
-const DEFAULT_BIN_ID = '6a22d927f5f4af5e29be2662';
-const BIN_KEY        = 'footballcup';
+const LSKEY_DATA = 'tm_public_cache';
+const LSKEY_TAB  = 'tm_public_tab';
+const LSKEY_DAY  = 'tm_public_day';
+const TABS = ['home', 'schedule', 'standings', 'venue', 'info'];
 
 // ---- STATE ----
-let D = {
-  settings:    { name:'', date:'', venue:'', courts:4, categories:[], apiKey:'', binId: DEFAULT_BIN_ID },
-  teams:       [],
-  matches:     [],
-  emergencies: [],
-  photos:      [],
-  sponsors:    [],
-};
-let activeCategories = new Set(['all']); // filter state
-let refreshTimer = null;
+let D = emptyData();
+let activeDay = 'all';    // 'all' | 'YYYY-MM-DD'
+let schedCat  = 'all';
+let standCat  = 'all';
+let dbRef = null;
+
+function emptyData() {
+  return {
+    settings: { name:'', date:'', dates:[], venue:'', courts:4, categories:[], organizer:'', cosponsor:'', grades:'', format:'', rules:'', mapUrl:'', parkingInfo:'', photoAlbumUrl:'' },
+    teams: [], matches: [], emergencies: [], photos: [], sponsors: [], venue: {}, notices: [], docs: [], awards: [], lostItems: []
+  };
+}
+
+// Firebase は配列をオブジェクトで返すことがあるので正規化
+const ARRAY_KEYS = ['teams','matches','emergencies','photos','sponsors','notices','docs','awards','lostItems'];
+function normalize(raw) {
+  const base = emptyData();
+  const out = { ...base, ...(raw || {}) };
+  ARRAY_KEYS.forEach(k => {
+    const v = out[k];
+    if (Array.isArray(v)) out[k] = v.filter(Boolean);
+    else if (v && typeof v === 'object') out[k] = Object.values(v).filter(Boolean);
+    else out[k] = [];
+  });
+  const s = { ...base.settings, ...(out.settings || {}) };
+  if (!Array.isArray(s.categories)) s.categories = Object.values(s.categories || {});
+  if (!Array.isArray(s.dates)) s.dates = Object.values(s.dates || {});
+  if (s.dates.length === 0 && s.date) s.dates = [s.date];
+  out.settings = s;
+  if (!out.venue || typeof out.venue !== 'object') out.venue = {};
+  return out;
+}
 
 // ================================================================
 // BOOT
 // ================================================================
-document.addEventListener('DOMContentLoaded', async () => {
-  loadPubConfig();
+document.addEventListener('DOMContentLoaded', () => {
   tryLoadLocal();
-
-  const params = new URLSearchParams(location.search);
-  const urlBinId  = params.get('bin');
-  const urlApiKey = params.get('key');
-  if (urlBinId && urlApiKey) {
-    D.settings.binId  = urlBinId;
-    D.settings.apiKey = urlApiKey;
-    savePubConfig();
-  }
-
+  initTabs();
+  initDayFilter();
   renderAll();
-
-  if (D.settings.apiKey && D.settings.binId) {
-    await fetchCloud();
-  } else {
-    setSync('idle');
-  }
-
-  startAutoRefresh();
   bindUI();
+  connectCloud();
 });
 
 // ================================================================
-// PERSISTENCE
+// PERSISTENCE (ローカルキャッシュ)
 // ================================================================
 function tryLoadLocal() {
   try {
     const raw = localStorage.getItem(LSKEY_DATA);
-    if (raw) { Object.assign(D, JSON.parse(raw)); }
+    if (raw) D = normalize(JSON.parse(raw));
   } catch (e) {}
 }
-
 function saveLocalCache(data) {
   try { localStorage.setItem(LSKEY_DATA, JSON.stringify(data)); } catch (e) {}
 }
 
-function loadPubConfig() {
-  try {
-    const c = JSON.parse(localStorage.getItem(LSKEY_PUB_CFG) || '{}');
-    if (c.apiKey) D.settings.apiKey = c.apiKey;
-    if (c.binId)  D.settings.binId  = c.binId;
-  } catch (e) {}
+// ================================================================
+// CLOUD (Firebase Realtime Database — 読み取りのみ)
+// ================================================================
+function firebaseConfigured() {
+  const c = window.FIREBASE_CONFIG || {};
+  return !!(c.apiKey && c.databaseURL && c.projectId);
 }
 
-function savePubConfig() {
-  try { localStorage.setItem(LSKEY_PUB_CFG, JSON.stringify({ apiKey: D.settings.apiKey, binId: D.settings.binId })); } catch (e) {}
-}
-
-// ================================================================
-// CLOUD FETCH  (read-only — GET only)
-// ================================================================
-async function fetchCloud() {
-  const { apiKey, binId } = D.settings;
-  if (!apiKey || !binId) { setSync('idle'); return; }
-  setSync('loading');
+function connectCloud() {
+  if (!firebaseConfigured() || typeof firebase === 'undefined') { setSync('idle'); return; }
   try {
-    const res = await fetch(`https://api.jsonbin.io/v3/b/${binId}/latest`, {
-      headers: { 'X-Master-Key': apiKey }
-    });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const json = await res.json();
-    if (json.record) {
-      Object.assign(D, json.record);
-      saveLocalCache(json.record);
+    if (!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG);
+    const id = String(window.TOURNAMENT_ID || 'default').replace(/[.#$\[\]\/\s]/g, '-');
+    dbRef = firebase.database().ref(`tournaments/${id}/public`);
+    setSync('loading');
+    dbRef.on('value', snap => {
+      const v = snap.val();
+      if (v) { D = normalize(v); saveLocalCache(D); }
       setSync('ok');
+      initDayFilter();
       renderAll();
-    }
+    }, err => {
+      console.warn('Firebase read failed:', err);
+      setSync('error');
+    });
+    // 接続状態
+    firebase.database().ref('.info/connected').on('value', s => {
+      if (s.val() === false) setSync('error');
+    });
   } catch (e) {
+    console.warn(e);
     setSync('error');
-    console.warn('Cloud fetch failed:', e.message);
   }
 }
 
-function startAutoRefresh() {
-  clearInterval(refreshTimer);
-  refreshTimer = setInterval(fetchCloud, REFRESH_INTERVAL);
+async function refreshOnce() {
+  if (!dbRef) { renderAll(); return; }
+  setSync('loading');
+  try {
+    const snap = await dbRef.once('value');
+    const v = snap.val();
+    if (v) { D = normalize(v); saveLocalCache(D); }
+    setSync('ok');
+    initDayFilter();
+    renderAll();
+  } catch (e) { setSync('error'); }
 }
 
 function setSync(state) {
   const dot  = document.getElementById('sync-dot');
   const text = document.getElementById('last-updated');
   if (!dot) return;
-  dot.className = 'sync-dot' + (state === 'loading' ? ' loading' : state === 'error' ? ' error' : '');
+  dot.className = 'sync-dot' + (state === 'loading' ? ' loading' : state === 'error' ? ' error' : state === 'idle' ? ' idle' : '');
   if (text) {
-    if (state === 'ok')   text.textContent = '更新: ' + fmtTime(new Date());
-    if (state === 'error') text.textContent = '取得失敗';
-    if (state === 'idle')  text.textContent = 'ローカルデータ表示中';
+    if (state === 'ok')    text.textContent = '更新 ' + fmtTime(new Date());
+    if (state === 'error') text.textContent = 'オフライン';
+    if (state === 'idle')  text.textContent = '未接続';
+    if (state === 'loading') text.textContent = '接続中…';
   }
+}
+
+// ================================================================
+// TABS
+// ================================================================
+function initTabs() {
+  const fromHash = location.hash.replace('#', '');
+  let saved = null;
+  try { saved = localStorage.getItem(LSKEY_TAB); } catch (e) {}
+  const initial = TABS.includes(fromHash) ? fromHash : (TABS.includes(saved) ? saved : 'home');
+  showTab(initial, false);
+  document.querySelectorAll('.tabbar button').forEach(b => {
+    b.addEventListener('click', () => showTab(b.dataset.tab, true));
+  });
+  window.addEventListener('hashchange', () => {
+    const t = location.hash.replace('#', '');
+    if (TABS.includes(t)) showTab(t, false);
+  });
+}
+
+function showTab(tab, push) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.toggle('active', p.id === 'panel-' + tab));
+  document.querySelectorAll('.tabbar button').forEach(b => {
+    const on = b.dataset.tab === tab;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  try { localStorage.setItem(LSKEY_TAB, tab); } catch (e) {}
+  if (push && location.hash !== '#' + tab) history.replaceState(null, '', '#' + tab);
+  window.scrollTo({ top: 0, behavior: 'instant' in window ? 'instant' : 'auto' });
+}
+
+// ================================================================
+// DAY FILTER（複数日開催）
+// ================================================================
+function tournamentDays() {
+  const set = new Set([...(D.settings.dates || []), ...(D.matches || []).map(m => m.date).filter(Boolean)]);
+  return [...set].sort();
+}
+
+function initDayFilter() {
+  const days = tournamentDays();
+  const today = todayStr();
+  let saved = null;
+  try { saved = localStorage.getItem(LSKEY_DAY); } catch (e) {}
+  if (days.length <= 1) { activeDay = 'all'; return; }
+  if (activeDay !== 'all' && days.includes(activeDay)) return;
+  if (days.includes(today)) activeDay = today;
+  else if (saved && days.includes(saved)) activeDay = saved;
+  else activeDay = days[0];
+}
+
+function setDay(day) {
+  activeDay = day;
+  try { localStorage.setItem(LSKEY_DAY, day); } catch (e) {}
+  renderDayFilters();
+  renderSchedule();
+}
+
+function renderDayFilters() {
+  const el = document.getElementById('day-filters');
+  if (!el) return;
+  const days = tournamentDays();
+  if (days.length <= 1) { el.innerHTML = ''; el.style.display = 'none'; return; }
+  el.style.display = '';
+  const today = todayStr();
+  el.innerHTML = days.map(d =>
+    `<button class="filter-tab day ${activeDay === d ? 'active' : ''}" onclick="setDay('${d}')">${fmtDayTab(d)}${d === today ? '<span class="today-dot"></span>' : ''}</button>`
+  ).join('') + `<button class="filter-tab day ${activeDay === 'all' ? 'active' : ''}" onclick="setDay('all')">全日程</button>`;
 }
 
 // ================================================================
 // BIND UI
 // ================================================================
 function bindUI() {
-  // refresh button
   const rb = document.getElementById('refresh-btn');
   if (rb) rb.addEventListener('click', async () => {
     rb.classList.add('spinning');
-    await fetchCloud();
-    rb.classList.remove('spinning');
+    await refreshOnce();
+    setTimeout(() => rb.classList.remove('spinning'), 500);
   });
-
-  // config fab
-  const fab = document.getElementById('cfg-fab');
-  if (fab) fab.addEventListener('click', () => openCfg());
-
-  const cfgClose  = document.getElementById('cfg-close');
-  const cfgOverlay = document.getElementById('cfg-overlay');
-  if (cfgClose)   cfgClose.addEventListener('click', closeCfg);
-  if (cfgOverlay) cfgOverlay.addEventListener('click', e => { if (e.target === cfgOverlay) closeCfg(); });
-
-  const cfgSave = document.getElementById('cfg-save');
-  if (cfgSave) cfgSave.addEventListener('click', saveCfg);
-
-  // lightbox
   const lb = document.getElementById('lightbox');
   if (lb) lb.addEventListener('click', e => { if (e.target === lb || e.target.id === 'lightbox-close') lb.classList.remove('open'); });
-}
-
-function openCfg() {
-  document.getElementById('cfg-apikey').value = D.settings.apiKey || '';
-  document.getElementById('cfg-binid').value  = D.settings.binId  || '';
-  document.getElementById('cfg-overlay').classList.add('open');
-}
-
-function closeCfg() { document.getElementById('cfg-overlay').classList.remove('open'); }
-
-async function saveCfg() {
-  D.settings.apiKey = document.getElementById('cfg-apikey').value.trim();
-  D.settings.binId  = document.getElementById('cfg-binid').value.trim();
-  savePubConfig();
-  closeCfg();
-  await fetchCloud();
-  startAutoRefresh();
 }
 
 // ================================================================
 // RENDER ALL
 // ================================================================
 function renderAll() {
+  window.D = D;
   renderTopbar();
   renderEmergencyBanner();
   renderHero();
   renderLive();
+  renderNotices();
+  renderResults();
+  renderDayFilters();
+  renderCategoryFilters();
   renderSchedule();
   renderStandings();
-  renderResults();
+  renderVenue();
+  renderOverview();
   renderPhotos();
   renderSponsors();
-  renderCategoryFilters();
 }
 
 // ================================================================
-// TOPBAR
+// TOPBAR / HERO
 // ================================================================
 function renderTopbar() {
   const el = document.getElementById('topbar-name');
   if (el) el.textContent = D.settings.name || 'Tournament Live Board';
 }
 
-// ================================================================
-// EMERGENCY BANNER
-// ================================================================
-function renderEmergencyBanner() {
-  const banner = document.getElementById('emergency-banner');
-  if (!banner) return;
-
-  // Show latest 3 emergencies from last 24h
-  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
-  const recent = (D.emergencies || [])
-    .filter(e => new Date(e.sentAt).getTime() > cutoff)
-    .slice(0, 3);
-
-  if (recent.length === 0) { banner.classList.remove('visible'); return; }
-
-  const typeMap = {
-    thunder:    { label: '⚡ 雷', cls: 'thunder' },
-    heatstroke: { label: '🌡️ 熱中症', cls: 'heatstroke' },
-    parking:    { label: '🅿️ 駐車場', cls: 'parking' },
-    venue:      { label: '📍 会場変更', cls: 'venue' },
-    other:      { label: '📢 お知らせ', cls: 'other' },
-  };
-
-  banner.innerHTML = recent.map(e => {
-    const t = typeMap[e.type] || typeMap.other;
-    const dt = new Date(e.sentAt);
-    return `<div class="emg-item ${t.cls}">
-      <span class="emg-label">${t.label}</span>
-      <span class="emg-title-text">${esc(e.title)}</span>
-      <span class="emg-time">${fmtDatetime(dt)}</span>
-    </div>`;
-  }).join('');
-
-  banner.classList.add('visible');
-}
-
-// ================================================================
-// HERO
-// ================================================================
 function renderHero() {
   const s = D.settings;
   const nameEl  = document.getElementById('hero-title');
   const dateEl  = document.getElementById('hero-date');
   const venueEl = document.getElementById('hero-venue');
   if (nameEl)  nameEl.textContent  = s.name  || 'TOURNAMENT';
-  if (dateEl)  dateEl.textContent  = s.date  ? fmtDate(s.date) : '—';
+  if (dateEl)  dateEl.textContent  = fmtDateRange(s.dates && s.dates.length ? s.dates : [s.date].filter(Boolean)) || '—';
   if (venueEl) venueEl.textContent = s.venue || '—';
 }
 
 // ================================================================
-// LIVE MATCHES (top of page)
+// EMERGENCY BANNER（直近24時間・最大3件）
+// ================================================================
+const EMG_TYPES = {
+  thunder:    { label: '⚡ 雷',       cls: 'thunder' },
+  heatstroke: { label: '🌡️ 熱中症',   cls: 'heatstroke' },
+  parking:    { label: '🅿️ 駐車場',    cls: 'parking' },
+  venue:      { label: '📍 会場変更',  cls: 'venue' },
+  other:      { label: '📢 お知らせ',  cls: 'other' },
+};
+
+function renderEmergencyBanner() {
+  const banner = document.getElementById('emergency-banner');
+  if (!banner) return;
+  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+  const recent = (D.emergencies || [])
+    .filter(e => new Date(e.sentAt).getTime() > cutoff)
+    .sort((a, b) => new Date(b.sentAt) - new Date(a.sentAt))
+    .slice(0, 3);
+  if (recent.length === 0) { banner.classList.remove('visible'); banner.innerHTML = ''; return; }
+  banner.innerHTML = recent.map(e => {
+    const t = EMG_TYPES[e.type] || EMG_TYPES.other;
+    return `<div class="emg-item ${t.cls}">
+      <span class="emg-label">${t.label}</span>
+      <span class="emg-title-text">${esc(e.title)}</span>
+      <span class="emg-time">${fmtDatetime(new Date(e.sentAt))}</span>
+    </div>`;
+  }).join('');
+  banner.classList.add('visible');
+}
+
+// ================================================================
+// お知らせ一覧（ホーム）
+// ================================================================
+function renderNotices() {
+  const el = document.getElementById('notice-list');
+  if (!el) return;
+  const list = (D.emergencies || [])
+    .slice()
+    .sort((a, b) => new Date(b.sentAt) - new Date(a.sentAt))
+    .slice(0, 8);
+  if (list.length === 0) {
+    el.innerHTML = '<div class="empty compact"><p>現在お知らせはありません</p></div>';
+    return;
+  }
+  el.innerHTML = list.map(e => {
+    const t = EMG_TYPES[e.type] || EMG_TYPES.other;
+    const target = e.target === 'all' || !e.target ? '全チーム' : (e.cat || '');
+    return `<div class="notice-item ${t.cls}">
+      <div class="notice-head">
+        <span class="notice-label">${t.label}</span>
+        <span class="notice-title">${esc(e.title)}</span>
+      </div>
+      ${e.body ? `<div class="notice-body">${esc(e.body)}</div>` : ''}
+      <div class="notice-time">${fmtDatetime(new Date(e.sentAt))} · ${esc(target)}</div>
+    </div>`;
+  }).join('');
+}
+
+// ================================================================
+// LIVE / NEXT（ホーム）
 // ================================================================
 function renderLive() {
-  const liveMatches = (D.matches || []).filter(m => m.status === 'live');
-  const nextMatches = (D.matches || [])
-    .filter(m => m.status === 'scheduled')
-    .sort((a, b) => (a.time||'99:99').localeCompare(b.time||'99:99'))
-    .slice(0, 2);
+  const all = D.matches || [];
+  const today = todayStr();
+  const liveMatches = all.filter(m => m.status === 'live').sort(byDateTime);
+  // 「次の試合」は今日の予定を優先。今日の予定が無ければ最も早い予定。
+  let upcoming = all.filter(m => m.status === 'scheduled' && (!m.date || m.date === today)).sort(byDateTime);
+  if (upcoming.length === 0) upcoming = all.filter(m => m.status === 'scheduled').sort(byDateTime);
+  const nextMatches = upcoming.slice(0, 3);
 
   const liveEl = document.getElementById('live-matches');
   const nextEl = document.getElementById('next-matches');
-
   if (liveEl) {
-    if (liveMatches.length === 0) {
-      liveEl.innerHTML = '<div class="empty"><div class="empty-icon">⚽</div><p>現在進行中の試合はありません</p></div>';
-    } else {
-      liveEl.innerHTML = liveMatches.map(m => buildMatchCard(m, 'live')).join('');
-    }
+    liveEl.innerHTML = liveMatches.length
+      ? liveMatches.map(m => buildMatchCard(m, 'live')).join('')
+      : '<div class="empty compact"><div class="empty-icon">⚽</div><p>現在進行中の試合はありません</p></div>';
   }
-
   if (nextEl) {
-    if (nextMatches.length === 0) {
-      nextEl.innerHTML = '<div class="empty" style="padding:20px"><div class="empty-icon">📋</div><p>次の試合なし</p></div>';
-    } else {
-      nextEl.innerHTML = nextMatches.map(m => buildMatchCard(m, 'next')).join('');
-    }
+    nextEl.innerHTML = nextMatches.length
+      ? nextMatches.map(m => buildMatchCard(m, 'next')).join('')
+      : '<div class="empty compact"><p>次の試合はありません</p></div>';
   }
 }
 
 function buildMatchCard(m, type) {
-  const home = teamById(m.homeId);
-  const away = teamById(m.awayId);
-  const homeName = home?.name || '—';
-  const awayName = away?.name || '—';
+  const homeName = teamById(m.homeId)?.name || '—';
+  const awayName = teamById(m.awayId)?.name || '—';
   const hasScore = m.status !== 'scheduled';
-
   const badgeHtml = type === 'live'
-    ? '<span class="live-badge live"><span style="width:6px;height:6px;border-radius:50%;background:currentColor;display:inline-block"></span> LIVE</span>'
+    ? '<span class="live-badge live"><span class="pulse-dot"></span> LIVE</span>'
     : '<span class="live-badge next">NEXT</span>';
-
   const scoreHtml = hasScore
     ? `<div class="score-display"><span class="score-num">${m.scoreHome}</span><span class="score-sep">-</span><span class="score-num">${m.scoreAway}</span></div>`
-    : `<div class="score-pending">vs</div>`;
-
+    : `<div class="score-pending">${m.time || 'vs'}</div>`;
+  const multi = tournamentDays().length > 1;
   return `<div class="live-card ${type === 'live' ? 'is-live' : 'is-next'}">
     <div class="live-card-header">
       ${badgeHtml}
-      <span class="live-card-meta">${esc(m.num||'')} · ${esc(m.court||'')} · ${m.time||'—'}</span>
+      <span class="live-card-meta">${multi && m.date ? fmtDayShort(m.date) + ' · ' : ''}${esc(m.num || '')} · ${esc(m.court || '')}${type === 'live' && m.time ? ' · ' + m.time : ''}</span>
     </div>
     <div class="live-card-body">
       <div class="matchup">
         <div class="team-side">
           <div class="team-name big">${esc(homeName)}</div>
-          <div class="team-cat">${esc(m.category||'')}</div>
+          <div class="team-cat">${esc(m.category || '')}</div>
         </div>
         <div class="score-box">${scoreHtml}</div>
         <div class="team-side right">
           <div class="team-name big">${esc(awayName)}</div>
-          <div class="team-cat">${esc(m.group||'')}</div>
+          <div class="team-cat">${esc(m.group || '')}</div>
         </div>
-      </div>
-      <div class="match-info-row">
-        <span class="match-info-chip">${esc(m.court||'')}</span>
-        ${m.group ? `<span class="match-info-chip">${esc(m.group)}</span>` : ''}
-        ${m.time  ? `<span class="match-info-chip">${m.time}</span>` : ''}
       </div>
     </div>
   </div>`;
@@ -315,195 +375,228 @@ function buildMatchCard(m, type) {
 // ================================================================
 function renderCategoryFilters() {
   const cats = (D.settings.categories || []);
-  ['sched-filters','stand-filters'].forEach(id => {
+  [['sched-filters', schedCat], ['stand-filters', standCat]].forEach(([id, current]) => {
     const el = document.getElementById(id);
     if (!el) return;
-    const current = el.querySelector('.filter-tab.active')?.dataset.cat || 'all';
-    el.innerHTML = `<button class="filter-tab ${current==='all'?'active':''}" data-cat="all" onclick="setCatFilter('${id}','all')">すべて</button>`
-      + cats.map(c => `<button class="filter-tab ${current===c?'active':''}" data-cat="${c}" onclick="setCatFilter('${id}','${c}')">${esc(c)}</button>`).join('');
+    if (cats.length <= 1) { el.innerHTML = ''; return; }
+    el.innerHTML = `<button class="filter-tab ${current === 'all' ? 'active' : ''}" onclick="setCatFilter('${id}','all')">すべて</button>`
+      + cats.map(c => `<button class="filter-tab ${current === c ? 'active' : ''}" onclick="setCatFilter('${id}',${JSON.stringify(c)})">${esc(c)}</button>`).join('');
   });
 }
 
 function setCatFilter(containerId, cat) {
-  const el = document.getElementById(containerId);
-  if (!el) return;
-  el.querySelectorAll('.filter-tab').forEach(b => b.classList.toggle('active', b.dataset.cat === cat));
-  if (containerId === 'sched-filters') renderSchedule(cat);
-  if (containerId === 'stand-filters') renderStandings(cat);
+  if (containerId === 'sched-filters') { schedCat = cat; renderCategoryFilters(); renderSchedule(); }
+  if (containerId === 'stand-filters') { standCat = cat; renderCategoryFilters(); renderStandings(); }
 }
 
 // ================================================================
 // SCHEDULE
 // ================================================================
-function renderSchedule(catFilter = 'all') {
+function renderSchedule() {
   const el = document.getElementById('schedule-cards');
   if (!el) return;
-
   let matches = [...(D.matches || [])];
-  if (catFilter !== 'all') matches = matches.filter(m => m.category === catFilter);
-  matches.sort((a, b) => (a.time||'99:99').localeCompare(b.time||'99:99') || (a.num||'').localeCompare(b.num||''));
+  if (schedCat !== 'all') matches = matches.filter(m => m.category === schedCat);
+  if (activeDay !== 'all') matches = matches.filter(m => (m.date || '') === activeDay || (!m.date && tournamentDays()[0] === activeDay));
+  matches.sort(byDateTime);
 
   if (matches.length === 0) {
-    el.innerHTML = '<div class="empty"><div class="empty-icon">📋</div><p>試合データがありません</p></div>';
+    el.innerHTML = '<div class="empty"><div class="empty-icon">📋</div><p>この条件の試合はありません</p></div>';
     return;
   }
+  const statusLabel = { live: '進行中', done: '終了', scheduled: '予定' };
+  const statusClass = { live: 'status-live', done: 'status-done', scheduled: '' };
+  const badgeCls    = { live: 'badge-live', done: 'badge-done', scheduled: 'badge-scheduled' };
 
-  const statusLabel = { live:'進行中', done:'終了', scheduled:'予定' };
-  const statusClass = { live:'status-live', done:'status-done', scheduled:'' };
-  const badgeCls   = { live:'badge-live', done:'badge-done', scheduled:'badge-scheduled' };
-
+  // 全日程表示のときは日付見出しを挟む
+  let lastDate = null;
+  const showHeaders = activeDay === 'all' && tournamentDays().length > 1;
   el.innerHTML = matches.map(m => {
+    let header = '';
+    if (showHeaders && m.date !== lastDate) {
+      lastDate = m.date;
+      header = `<div class="day-heading">${m.date ? fmtDateJa(m.date) : '日付未設定'}</div>`;
+    }
     const home = teamById(m.homeId)?.name || '—';
     const away = teamById(m.awayId)?.name || '—';
     const s = m.status || 'scheduled';
-    const hasScore = s !== 'scheduled';
-    const scoreHtml = hasScore
+    const scoreHtml = s !== 'scheduled'
       ? `<span class="sc-score scored">${m.scoreHome} - ${m.scoreAway}</span>`
       : `<span class="sc-score pending">—</span>`;
-    return `<div class="schedule-card ${statusClass[s]||''}">
-      <span class="sc-num">${esc(m.num||'')}</span>
-      <span class="sc-time">${m.time||'—'}</span>
-      <span class="sc-court">${esc(m.court||'')}</span>
+    return header + `<div class="schedule-card ${statusClass[s] || ''}">
+      <span class="sc-num">${esc(m.num || '')}</span>
+      <span class="sc-time">${m.time || '—'}</span>
+      <span class="sc-court">${esc(m.court || '')}</span>
       <div class="sc-teams">
         <span class="sc-team">${esc(home)}</span>
         <span class="sc-vs">vs</span>
         <span class="sc-team">${esc(away)}</span>
       </div>
       ${scoreHtml}
-      <div class="sc-status"><span class="badge ${badgeCls[s]||'badge-scheduled'}">${statusLabel[s]||s}</span></div>
+      <div class="sc-status"><span class="badge ${badgeCls[s] || 'badge-scheduled'}">${statusLabel[s] || s}</span>${m.group ? `<span class="sc-group">${esc(m.group)}</span>` : ''}</div>
     </div>`;
   }).join('');
 }
 
 // ================================================================
-// STANDINGS
+// STANDINGS（カテゴリ → グループ別）
 // ================================================================
-function renderStandings(catFilter = 'all') {
+function renderStandings() {
   const el = document.getElementById('standings-body');
   if (!el) return;
-
-  const cats = catFilter === 'all'
-    ? (D.settings.categories || [])
-    : [catFilter];
-
+  const cats = standCat === 'all' ? (D.settings.categories || []) : [standCat];
   if (cats.length === 0) {
-    el.innerHTML = '<tr><td colspan="10" class="empty">データなし</td></tr>';
+    el.innerHTML = '<tr><td colspan="10" class="empty-cell">データなし</td></tr>';
     return;
   }
-
-  // Compute per-cat, flatten with separator
   const rows = [];
   cats.forEach(cat => {
     const teams = (D.teams || []).filter(t => t.category === cat);
     if (teams.length === 0) return;
-
-    const done = (D.matches || []).filter(m => m.status === 'done' && m.category === cat);
-    const stats = {};
-    teams.forEach(t => { stats[t.id] = { id:t.id, name:t.name, cat, played:0, w:0, d:0, l:0, gf:0, ga:0, pts:0 }; });
-    done.forEach(m => {
-      if (!stats[m.homeId] || !stats[m.awayId]) return;
-      stats[m.homeId].played++; stats[m.awayId].played++;
-      stats[m.homeId].gf += m.scoreHome; stats[m.homeId].ga += m.scoreAway;
-      stats[m.awayId].gf += m.scoreAway; stats[m.awayId].ga += m.scoreHome;
-      if (m.scoreHome > m.scoreAway) {
-        stats[m.homeId].w++; stats[m.awayId].l++; stats[m.homeId].pts += 3;
-      } else if (m.scoreHome < m.scoreAway) {
-        stats[m.awayId].w++; stats[m.homeId].l++; stats[m.awayId].pts += 3;
-      } else {
-        stats[m.homeId].d++; stats[m.awayId].d++;
-        stats[m.homeId].pts++; stats[m.awayId].pts++;
-      }
+    // 予選（決勝T以外）の終了試合だけ集計
+    const done = (D.matches || []).filter(m => m.status === 'done' && m.category === cat && !isKnockout(m));
+    // グループ分け: 試合の group 値からチームの所属を推定
+    const groupOf = {};
+    (D.matches || []).filter(m => m.category === cat && !isKnockout(m) && m.group).forEach(m => {
+      if (m.homeId) groupOf[m.homeId] = m.group;
+      if (m.awayId) groupOf[m.awayId] = m.group;
     });
+    const groups = {};
+    teams.forEach(t => { const g = groupOf[t.id] || ''; (groups[g] = groups[g] || []).push(t); });
 
-    const sorted = Object.values(stats).sort((a,b) =>
-      b.pts - a.pts || (b.gf-b.ga) - (a.gf-a.ga) || b.gf - a.gf
-    );
-
-    if (cats.length > 1) {
-      rows.push(`<tr><td colspan="10" style="background:var(--bg4);padding:8px 14px;font-size:11px;font-weight:700;color:var(--accent);letter-spacing:0.1em;text-transform:uppercase">${esc(cat)}</td></tr>`);
-    }
-
-    sorted.forEach((s, i) => {
-      const rank = i + 1;
-      const gd = s.gf - s.ga;
-      const rankBadge = rank <= 3
-        ? `<span class="rank-badge r${rank}">${rank}</span>`
-        : `<span class="rank-badge rn">${rank}</span>`;
-      const gdClass = gd > 0 ? 'gd-pos' : gd < 0 ? 'gd-neg' : '';
-      const rowClass = rank === 1 ? 'top1' : rank === 2 ? 'top2' : rank === 3 ? 'top3' : '';
-      rows.push(`<tr class="${rowClass}">
-        <td class="num">${rankBadge}</td>
-        <td class="team-name-cell">${esc(s.name)}</td>
-        <td class="num">${s.played}</td>
-        <td class="num">${s.w}</td>
-        <td class="num">${s.d}</td>
-        <td class="num">${s.l}</td>
-        <td class="num pts-cell">${s.pts}</td>
-        <td class="num">${s.gf}</td>
-        <td class="num">${s.ga}</td>
-        <td class="num gd-cell ${gdClass}">${gd > 0 ? '+' : ''}${gd}</td>
-      </tr>`);
+    Object.keys(groups).sort().forEach(g => {
+      const stats = {};
+      groups[g].forEach(t => { stats[t.id] = { id: t.id, name: t.name, played: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0 }; });
+      done.forEach(m => {
+        if (!stats[m.homeId] || !stats[m.awayId]) return;
+        stats[m.homeId].played++; stats[m.awayId].played++;
+        stats[m.homeId].gf += m.scoreHome; stats[m.homeId].ga += m.scoreAway;
+        stats[m.awayId].gf += m.scoreAway; stats[m.awayId].ga += m.scoreHome;
+        if (m.scoreHome > m.scoreAway)      { stats[m.homeId].w++; stats[m.awayId].l++; stats[m.homeId].pts += 3; }
+        else if (m.scoreHome < m.scoreAway) { stats[m.awayId].w++; stats[m.homeId].l++; stats[m.awayId].pts += 3; }
+        else { stats[m.homeId].d++; stats[m.awayId].d++; stats[m.homeId].pts++; stats[m.awayId].pts++; }
+      });
+      const sorted = Object.values(stats).sort((a, b) => b.pts - a.pts || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf || a.name.localeCompare(b.name, 'ja'));
+      const heading = [cats.length > 1 ? cat : null, g || null].filter(Boolean).join(' · ');
+      if (heading) rows.push(`<tr class="group-row"><td colspan="10">${esc(heading)}</td></tr>`);
+      sorted.forEach((s, i) => {
+        const rank = i + 1, gd = s.gf - s.ga;
+        const rankBadge = `<span class="rank-badge ${rank <= 3 ? 'r' + rank : 'rn'}">${rank}</span>`;
+        rows.push(`<tr class="${rank === 1 ? 'top1' : rank === 2 ? 'top2' : rank === 3 ? 'top3' : ''}">
+          <td class="num">${rankBadge}</td>
+          <td class="team-name-cell">${esc(s.name)}</td>
+          <td class="num">${s.played}</td><td class="num">${s.w}</td><td class="num">${s.d}</td><td class="num">${s.l}</td>
+          <td class="num pts-cell">${s.pts}</td>
+          <td class="num">${s.gf}</td><td class="num">${s.ga}</td>
+          <td class="num gd-cell ${gd > 0 ? 'gd-pos' : gd < 0 ? 'gd-neg' : ''}">${gd > 0 ? '+' : ''}${gd}</td>
+        </tr>`);
+      });
     });
   });
+  el.innerHTML = rows.length ? rows.join('') : '<tr><td colspan="10" class="empty-cell">まだ試合結果がありません</td></tr>';
+}
 
-  el.innerHTML = rows.length ? rows.join('') : '<tr><td colspan="10" style="text-align:center;padding:30px;color:var(--text3)">まだ試合結果がありません</td></tr>';
+function isKnockout(m) {
+  return /決勝|トーナメント|順位決定|準決勝|3位/.test(m.group || '') || /^K\d/.test(m.num || '');
 }
 
 // ================================================================
-// RESULTS (recent finished matches)
+// RESULTS（終了した試合・新しい順）
 // ================================================================
 function renderResults() {
   const el = document.getElementById('results-grid');
   if (!el) return;
-
-  const done = (D.matches || [])
-    .filter(m => m.status === 'done')
-    .sort((a, b) => (b.time||'00:00').localeCompare(a.time||'00:00'))
-    .slice(0, 12);
-
+  const done = (D.matches || []).filter(m => m.status === 'done').sort((a, b) => -byDateTime(a, b)).slice(0, 12);
   if (done.length === 0) {
-    el.innerHTML = '<div class="empty"><div class="empty-icon">🏆</div><p>まだ試合結果がありません</p></div>';
+    el.innerHTML = '<div class="empty compact"><div class="empty-icon">🏆</div><p>まだ試合結果がありません</p></div>';
     return;
   }
-
+  const multi = tournamentDays().length > 1;
   el.innerHTML = done.map(m => {
     const home = teamById(m.homeId)?.name || '—';
     const away = teamById(m.awayId)?.name || '—';
-    const hw = m.scoreHome > m.scoreAway;
-    const aw = m.scoreAway > m.scoreHome;
+    const hw = m.scoreHome > m.scoreAway, aw = m.scoreAway > m.scoreHome;
     return `<div class="result-card">
-      <div class="result-meta">${esc(m.num||'')} · ${esc(m.court||'')} · ${m.time||'—'} · ${esc(m.category||'')}</div>
+      <div class="result-meta">${multi && m.date ? fmtDayShort(m.date) + ' · ' : ''}${esc(m.num || '')} · ${esc(m.court || '')} · ${m.time || '—'} · ${esc(m.category || '')}${m.group ? ' · ' + esc(m.group) : ''}</div>
       <div class="result-matchup">
-        <span class="result-team" style="${hw?'color:var(--text)':'color:var(--text2)'}">${esc(home)}</span>
-        <span class="result-score" style="${hw?'color:var(--green)':aw?'color:var(--red)':'color:var(--text2)'}">${m.scoreHome} - ${m.scoreAway}</span>
-        <span class="result-team right" style="${aw?'color:var(--text)':'color:var(--text2)'}">${esc(away)}</span>
+        <span class="result-team ${hw ? 'win' : ''}">${esc(home)}</span>
+        <span class="result-score ${hw ? 'home-win' : aw ? 'away-win' : 'draw'}">${m.scoreHome} - ${m.scoreAway}</span>
+        <span class="result-team right ${aw ? 'win' : ''}">${esc(away)}</span>
       </div>
-      ${m.group ? `<div style="font-size:11px;color:var(--text3);margin-top:6px">${esc(m.group)}</div>` : ''}
     </div>`;
   }).join('');
 }
 
 // ================================================================
-// PHOTOS
+// VENUE（会場・駐車場・注意事項）
+// ================================================================
+function renderVenue() {
+  const s = D.settings;
+  const vEl = document.getElementById('venue-body');
+  const pEl = document.getElementById('parking-body');
+  const rEl = document.getElementById('rules-body');
+  if (vEl) {
+    const mapUrl = s.mapUrl || (s.venue ? 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent(s.venue) : '');
+    vEl.innerHTML = s.venue
+      ? `<div class="venue-name">${esc(s.venue)}</div>
+         ${mapUrl ? `<a class="action-link" href="${esc(mapUrl)}" target="_blank" rel="noopener">📍 Google マップで開く</a>` : ''}
+         ${D.venue?.mapImage ? `<div class="venue-map"><img src="${esc(D.venue.mapImage)}" alt="会場配置図" loading="lazy" onclick="openLightbox(this.src)"></div>` : ''}`
+      : '<div class="empty compact"><p>会場情報は準備中です</p></div>';
+  }
+  if (pEl) {
+    pEl.innerHTML = s.parkingInfo
+      ? `<div class="prose">${esc(s.parkingInfo)}</div>
+         ${D.venue?.parkingImage ? `<div class="venue-map"><img src="${esc(D.venue.parkingImage)}" alt="駐車場案内図" loading="lazy" onclick="openLightbox(this.src)"></div>` : ''}`
+      : '<div class="empty compact"><p>駐車場案内は準備中です</p></div>';
+  }
+  if (rEl) {
+    rEl.innerHTML = s.rules
+      ? `<div class="prose">${esc(s.rules)}</div>`
+      : '<div class="empty compact"><p>注意事項は準備中です</p></div>';
+  }
+}
+
+// ================================================================
+// OVERVIEW（大会概要）
+// ================================================================
+function renderOverview() {
+  const el = document.getElementById('overview-body');
+  if (!el) return;
+  const s = D.settings;
+  const dates = s.dates && s.dates.length ? s.dates : [s.date].filter(Boolean);
+  const rows = [
+    ['大会名', s.name],
+    ['日程', dates.length > 1 ? dates.map(fmtDateJa).join('<br>') : fmtDateJa(dates[0] || '')],
+    ['会場', s.venue],
+    ['対象', s.grades],
+    ['カテゴリー', (s.categories || []).join(' / ')],
+    ['競技方法', s.format ? `<span class="prose">${esc(s.format)}</span>` : ''],
+    ['主催', s.organizer],
+    ['協賛・後援', s.cosponsor],
+    ['参加費', s.fee ? `${Number(s.fee).toLocaleString('ja-JP')}円 / チーム` : ''],
+  ].filter(([, v]) => v);
+  if (rows.length === 0) { el.innerHTML = '<div class="empty compact"><p>大会情報は準備中です</p></div>'; return; }
+  el.innerHTML = `<dl class="overview-dl">${rows.map(([k, v]) =>
+    `<dt>${k}</dt><dd>${k === '日程' || k === '競技方法' ? v : esc(v)}</dd>`).join('')}</dl>`;
+}
+
+// ================================================================
+// PHOTOS（Google フォト共有アルバム + ローカルキャッシュ写真）
 // ================================================================
 function renderPhotos() {
   const el  = document.getElementById('photo-gallery');
   const sec = document.getElementById('photos-section');
-  if (!el) return;
-
+  const link = document.getElementById('photo-album-link');
+  if (!el || !sec) return;
+  const url = D.settings.photoAlbumUrl || '';
   const photos = D.photos || [];
-
-  if (photos.length === 0) {
-    if (sec) sec.style.display = 'none';
-    return;
-  }
-  if (sec) sec.style.display = '';
-
+  if (!url && photos.length === 0) { sec.style.display = 'none'; return; }
+  sec.style.display = '';
+  if (link) link.innerHTML = url ? `<a class="action-link" href="${esc(url)}" target="_blank" rel="noopener">📷 大会フォトアルバムを開く</a>` : '';
   el.innerHTML = photos.map((p, i) => `
     <div class="photo-item" onclick="openLightbox('${esc(p.data)}')">
-      <img src="${p.data}" alt="大会写真 ${i+1}" loading="lazy">
-    </div>
-  `).join('');
+      <img src="${p.data}" alt="大会写真 ${i + 1}" loading="lazy">
+    </div>`).join('');
 }
 
 function openLightbox(src) {
@@ -515,63 +608,79 @@ function openLightbox(src) {
 }
 
 // ================================================================
-// SPONSORS (sample/placeholder)
+// SPONSORS（登録があるときだけ表示）
 // ================================================================
 function renderSponsors() {
-  const el = document.getElementById('sponsors-section');
-  if (!el) return;
-
-  // 将来: D.sponsors から動的生成
-  // 現在はサンプル表示
-  const hasRealSponsors = (D.sponsors || []).length > 0;
-  if (!hasRealSponsors) {
-    // サンプル表示（本番では非表示にするか差し替え）
-    document.getElementById('sponsor-gold-row').innerHTML = `
-      <div class="sponsor-card" style="min-width:180px;min-height:80px;font-size:15px;font-weight:900;color:var(--yellow);letter-spacing:0.05em">
-        SPONSOR A
-      </div>
-      <div class="sponsor-card" style="min-width:160px;min-height:80px;font-size:14px;font-weight:900;color:var(--yellow)">
-        SPONSOR B
-      </div>
-    `;
-    document.getElementById('sponsor-silver-row').innerHTML = `
-      <div class="sponsor-card">協賛企業 C</div>
-      <div class="sponsor-card">協賛企業 D</div>
-      <div class="sponsor-card">協賛企業 E</div>
-    `;
-  }
+  const sec = document.getElementById('sponsors-section');
+  if (!sec) return;
+  const list = D.sponsors || [];
+  if (list.length === 0) { sec.style.display = 'none'; return; }
+  sec.style.display = '';
+  const card = sp => {
+    const inner = sp.logo ? `<img src="${esc(sp.logo)}" alt="${esc(sp.name)}">` : `<span>${esc(sp.name)}</span>`;
+    return sp.url ? `<a class="sponsor-card" href="${esc(sp.url)}" target="_blank" rel="noopener">${inner}</a>` : `<div class="sponsor-card">${inner}</div>`;
+  };
+  const gold = list.filter(s => s.tier === 'gold');
+  const silver = list.filter(s => s.tier !== 'gold');
+  const gEl = document.getElementById('sponsor-gold-row'), sEl = document.getElementById('sponsor-silver-row');
+  if (gEl) { gEl.innerHTML = gold.map(card).join(''); gEl.parentElement.style.display = gold.length ? '' : 'none'; }
+  if (sEl) { sEl.innerHTML = silver.map(card).join(''); sEl.parentElement.style.display = silver.length ? '' : 'none'; }
 }
 
 // ================================================================
 // HELPERS
 // ================================================================
-function teamById(id) {
-  return (D.teams || []).find(t => t.id === id) || null;
+function teamById(id) { return (D.teams || []).find(t => t.id === id) || null; }
+
+function byDateTime(a, b) {
+  return ((a.date || '') + ' ' + (a.time || '99:99')).localeCompare((b.date || '') + ' ' + (b.time || '99:99')) || (a.num || '').localeCompare(b.num || '');
 }
 
 function esc(str) {
-  if (!str && str !== 0) return '';
-  return String(str)
-    .replace(/&/g,'&amp;')
-    .replace(/</g,'&lt;')
-    .replace(/>/g,'&gt;')
-    .replace(/"/g,'&quot;');
+  if (str === null || str === undefined) return '';
+  return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }
 
-function fmtDate(dateStr) {
+function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+const WEEK = ['日', '月', '火', '水', '木', '金', '土'];
+function weekday(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return WEEK[new Date(y, m - 1, d).getDay()];
+}
+function fmtDateJa(dateStr) {
   if (!dateStr) return '';
   const [y, m, d] = dateStr.split('-');
-  return `${y}年${parseInt(m)}月${parseInt(d)}日`;
+  return `${y}年${parseInt(m)}月${parseInt(d)}日（${weekday(dateStr)}）`;
 }
-
+function fmtDayShort(dateStr) {
+  if (!dateStr) return '';
+  const [, m, d] = dateStr.split('-');
+  return `${parseInt(m)}/${parseInt(d)}`;
+}
+function fmtDayTab(dateStr) {
+  return `${fmtDayShort(dateStr)}（${weekday(dateStr)}）`;
+}
+function fmtDateRange(dates) {
+  if (!dates || dates.length === 0) return '';
+  if (dates.length === 1) return fmtDateJa(dates[0]);
+  const a = dates[0], b = dates[dates.length - 1];
+  const [ay, am, ad] = a.split('-'), [by, bm, bd] = b.split('-');
+  if (ay === by && am === bm) return `${ay}年${parseInt(am)}月${parseInt(ad)}日〜${parseInt(bd)}日`;
+  if (ay === by) return `${ay}年${parseInt(am)}月${parseInt(ad)}日〜${parseInt(bm)}月${parseInt(bd)}日`;
+  return `${fmtDateJa(a)}〜${fmtDateJa(b)}`;
+}
 function fmtDatetime(dt) {
-  const m  = String(dt.getMonth()+1).padStart(2,'0');
-  const d  = String(dt.getDate()).padStart(2,'0');
-  const h  = String(dt.getHours()).padStart(2,'0');
-  const mn = String(dt.getMinutes()).padStart(2,'0');
-  return `${m}/${d} ${h}:${mn}`;
+  if (isNaN(dt)) return '';
+  return `${dt.getMonth() + 1}/${dt.getDate()} ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+}
+function fmtTime(dt) {
+  return String(dt.getHours()).padStart(2, '0') + ':' + String(dt.getMinutes()).padStart(2, '0');
 }
 
-function fmtTime(dt) {
-  return String(dt.getHours()).padStart(2,'0') + ':' + String(dt.getMinutes()).padStart(2,'0');
-}
+// 他スクリプトから参照できるように公開
+window.D = D;
+window.renderAll = renderAll;
