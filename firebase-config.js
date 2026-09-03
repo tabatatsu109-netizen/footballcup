@@ -24,6 +24,7 @@ window.FIREBASE_CONFIG = {
   appId:             ""
 };
 
-/* 大会ID。1つの Firebase プロジェクトで複数大会を扱うときに変える。
-   英数字とハイフンのみ（例: "2026-autumn-cup"）。 */
+/* 最初の大会のID（英数字とハイフンのみ）。
+   2回目以降の大会は管理画面の「設定 → 大会の切替」から作成でき、
+   このファイルを編集する必要はありません。 */
 window.TOURNAMENT_ID = "default";

@@ -811,6 +811,79 @@ img { max-width: 100%; display: block; }
 
 .prose.facility { color: var(--text); }
 
+/* ================================================================
+   ARCHIVE BANNER（過去大会の閲覧中）
+   ================================================================ */
+.archive-banner {
+  display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  padding: 10px 20px; font-size: 13px;
+  background: linear-gradient(90deg, rgba(187,134,252,0.18), rgba(187,134,252,0.04));
+  border-bottom: 1px solid rgba(187,134,252,0.35);
+}
+.archive-badge { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 20px; background: rgba(187,134,252,0.2); color: var(--purple); white-space: nowrap; }
+.archive-title { font-weight: 700; }
+.archive-back { margin-left: auto; color: var(--accent); font-weight: 700; font-size: 12px; white-space: nowrap; }
+
+/* ================================================================
+   AWARDS（大会結果）
+   ================================================================ */
+.podium-wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.podium {
+  background: linear-gradient(160deg, rgba(255,214,0,0.10), var(--bg2) 60%);
+  border: 1px solid rgba(255,214,0,0.35); border-radius: var(--radius); padding: 14px 16px;
+}
+.podium-cat { font-family: var(--font-display); font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--text3); margin-bottom: 8px; }
+.podium-row { display: flex; align-items: baseline; gap: 12px; padding: 6px 0; border-top: 1px dashed var(--border); }
+.podium-row:first-of-type { border-top: 0; }
+.podium-rank { font-size: 11px; color: var(--text3); width: 64px; flex-shrink: 0; }
+.podium-team { font-weight: 700; font-size: 15px; }
+.podium-row.first .podium-rank { color: var(--yellow); font-weight: 700; }
+.podium-row.first .podium-team { font-size: 20px; font-weight: 900; color: var(--yellow); }
+.award-group + .award-group { margin-top: 16px; }
+.award-group-title { font-family: var(--font-display); font-size: 11px; letter-spacing: 0.18em; text-transform: uppercase; color: var(--accent); margin-bottom: 8px; }
+.award-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 10px; }
+.award-card {
+  display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: center;
+  background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px;
+}
+.award-card:not(:has(.award-photo)) { grid-template-columns: 1fr; }
+.award-photo { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: 2px solid rgba(255,214,0,0.5); }
+.award-title { display: inline-block; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; color: #000; background: var(--yellow); border-radius: 3px; padding: 1px 7px; margin-bottom: 4px; }
+.award-player { font-size: 17px; font-weight: 900; }
+.award-team { font-size: 12px; color: var(--text2); }
+.award-comment { font-size: 12px; color: var(--text2); margin-top: 4px; line-height: 1.55; }
+
+/* ================================================================
+   LOST ITEMS（忘れ物）
+   ================================================================ */
+.lost-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.lost-item {
+  display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: start;
+  background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px;
+}
+.lost-photo { width: 64px; height: 64px; border-radius: var(--radius-xs); object-fit: cover; background: var(--bg4); cursor: zoom-in; }
+.lost-photo.ph { display: flex; align-items: center; justify-content: center; font-size: 26px; cursor: default; }
+.lost-name { font-size: 14px; font-weight: 700; }
+.lost-desc { font-size: 12px; color: var(--text2); }
+.lost-meta { font-size: 11px; color: var(--text3); margin-top: 3px; }
+.lost-keep { font-size: 12px; color: var(--accent); margin-top: 5px; line-height: 1.5; }
+.note-line { font-size: 11px; color: var(--text3); margin-top: 10px; }
+
+/* ================================================================
+   ARCHIVES（過去の大会）
+   ================================================================ */
+.archive-list { display: flex; flex-direction: column; gap: 8px; }
+.archive-item {
+  display: flex; align-items: center; gap: 12px;
+  background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px; transition: var(--tr);
+}
+.archive-item:hover { border-color: var(--purple); background: var(--bg3); }
+.archive-main { min-width: 0; flex: 1; }
+.archive-name { font-size: 15px; font-weight: 700; }
+.archive-meta { font-size: 11.5px; color: var(--text3); margin-top: 2px; }
+.archive-champs { font-size: 12px; color: var(--text2); margin-top: 4px; }
+.archive-champs b { color: var(--yellow); }
+
 @media (prefers-reduced-motion: reduce) {
   .tab-panel.active, .pulse-dot, .sync-dot.loading, .emg-item { animation: none; }
 }

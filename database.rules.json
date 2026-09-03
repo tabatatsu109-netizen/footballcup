@@ -1,5 +1,13 @@
 {
   "rules": {
+    "config": {
+      ".read": true,
+      ".write": "auth != null"
+    },
+    "archives": {
+      ".read": true,
+      ".write": "auth != null"
+    },
     "tournaments": {
       "$tournamentId": {
         "public": {

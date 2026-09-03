@@ -22,6 +22,9 @@ let schedView = 'time';   // 'time' 時刻順 | 'court' コート別 | 'team' �
 let schedTeam = '';       // チーム別表示で選んだチーム
 let myTeamId  = null;     // 端末に保存したマイチーム
 let dbRef = null;
+let currentTid  = null;   // 表示中の大会ID（config/current か ?t= で決まる）
+let archiveMode = false;  // ?t= で過去大会を閲覧中
+let archives    = {};     // archives/ の一覧（過去の大会）
 
 function emptyData() {
   return {
@@ -66,14 +69,25 @@ document.addEventListener('DOMContentLoaded', () => {
 // ================================================================
 // PERSISTENCE (ローカルキャッシュ)
 // ================================================================
+function sanitizeTid(s) { return String(s || 'default').replace(/[.#$\[\]\/\s]/g, '-'); }
+function urlTid() { return new URLSearchParams(location.search).get('t'); }
+// 起動直後は「前回表示した大会」のキャッシュを出し、大会IDが決まったらそのキャッシュに切り替える
+function cacheKey() {
+  let tid = currentTid;
+  if (!tid) { try { tid = localStorage.getItem('tm_public_tid'); } catch (e) {} }
+  return LSKEY_DATA + ':' + sanitizeTid(urlTid() || tid || window.TOURNAMENT_ID);
+}
 function tryLoadLocal() {
   try {
-    const raw = localStorage.getItem(LSKEY_DATA);
-    if (raw) D = normalize(JSON.parse(raw));
-  } catch (e) {}
+    const raw = localStorage.getItem(cacheKey()) || (!currentTid ? localStorage.getItem(LSKEY_DATA) : null);
+    D = raw ? normalize(JSON.parse(raw)) : emptyData();
+  } catch (e) { D = emptyData(); }
 }
 function saveLocalCache(data) {
-  try { localStorage.setItem(LSKEY_DATA, JSON.stringify(data)); } catch (e) {}
+  try {
+    localStorage.setItem(cacheKey(), JSON.stringify(data));
+    if (!archiveMode && currentTid) localStorage.setItem('tm_public_tid', currentTid);
+  } catch (e) {}
 }
 
 // ================================================================
@@ -84,27 +98,46 @@ function firebaseConfigured() {
   return !!(c.apiKey && c.databaseURL && c.projectId);
 }
 
-function connectCloud() {
-  if (!firebaseConfigured() || typeof firebase === 'undefined') { setSync('idle'); return; }
+async function connectCloud() {
+  archiveMode = !!urlTid();
+  if (!firebaseConfigured() || typeof firebase === 'undefined') { setSync('idle'); renderArchiveBanner(); return; }
   try {
     if (!firebase.apps.length) firebase.initializeApp(window.FIREBASE_CONFIG);
-    const id = String(window.TOURNAMENT_ID || 'default').replace(/[.#$\[\]\/\s]/g, '-');
-    dbRef = firebase.database().ref(`tournaments/${id}/public`);
+    const db = firebase.database();
     setSync('loading');
-    dbRef.on('value', snap => {
+
+    // 表示する大会ID: ?t= があればそれ、無ければ config/current、無ければ初期値
+    let tid = urlTid();
+    if (!tid) {
+      try { tid = (await db.ref('config/current').once('value')).val(); } catch (e) {}
+    }
+    currentTid = sanitizeTid(tid || window.TOURNAMENT_ID);
+    tryLoadLocal();
+    renderAll();
+
+    dbRef = db.ref(`tournaments/${currentTid}/public`);
+    const onData = snap => {
       const v = snap.val();
       if (v) { D = normalize(v); saveLocalCache(D); }
       setSync('ok');
       initDayFilter();
       renderAll();
-    }, err => {
-      console.warn('Firebase read failed:', err);
-      setSync('error');
-    });
-    // 接続状態
-    firebase.database().ref('.info/connected').on('value', s => {
-      if (s.val() === false) setSync('error');
-    });
+    };
+    const onErr = err => { console.warn('Firebase read failed:', err); setSync('error'); };
+    if (archiveMode) dbRef.once('value').then(onData).catch(onErr);   // 過去大会は1回だけ取得
+    else dbRef.on('value', onData, onErr);                               // 開催中はリアルタイム
+
+    // 過去の大会一覧
+    db.ref('archives').on('value', s => { archives = s.val() || {}; renderArchives(); renderArchiveBanner(); });
+
+    // 表示中の大会が切り替わったら追従（主催者が新しい大会を作成したとき）
+    if (!archiveMode) {
+      db.ref('config/current').on('value', s => {
+        const v = s.val();
+        if (v && sanitizeTid(v) !== currentTid) location.reload();
+      });
+    }
+    db.ref('.info/connected').on('value', s => { if (s.val() === false) setSync('error'); });
   } catch (e) {
     console.warn(e);
     setSync('error');
@@ -229,11 +262,19 @@ function renderAll() {
   if (myTeamId && !teamById(myTeamId) && (D.teams || []).length) { /* チームが消えた場合は選び直し */ }
   renderTopbar();
   renderEmergencyBanner();
+  renderArchiveBanner();
   renderHero();
+  renderAwards();
   renderMyTeam();
   renderLive();
   renderToday();
   renderNotices();
+  renderLost();
+  renderArchives();
+  // 過去大会の閲覧中はマイチーム・今日の試合を出さない
+  if (archiveMode) {
+    ['myteam-card', 'today-section'].forEach(id => { const el = document.getElementById(id); if (el) el.style.display = 'none'; });
+  }
   renderResults();
   renderSchedView();
   renderDayFilters();
@@ -1049,6 +1090,157 @@ function brMatchHtml(m) {
     <div class="br-meta"><span class="br-num">${esc(m.num || '')}</span><span>${esc(meta)}</span>${m.status === 'live' ? '<span class="live-badge live"><span class="pulse-dot"></span> LIVE</span>' : ''}</div>
     ${row('home')}${row('away')}
   </div>`;
+}
+
+// ================================================================
+// AWARDS（大会結果: 優勝・準優勝・3位 + MVP等）
+// ================================================================
+function matchLoser(m) {
+  const w = matchWinner(m);
+  if (!w) return null;
+  return w === m.homeId ? (m.awayId || null) : (m.homeId || null);
+}
+
+// トーナメントがあれば決勝・3決の結果、無ければ単一グループの最終順位から
+function computeChampions() {
+  const out = {};
+  const name = id => teamById(id)?.name || '';
+  (D.settings.categories || []).forEach(cat => {
+    const list = bracketList(cat);
+    if (list.length) {
+      const total = bracketTotalRounds(list);
+      const final = list.find(m => m.round === total && !m.isThirdPlace);
+      const third = list.find(m => m.isThirdPlace);
+      const w = final ? matchWinner(final) : null;
+      if (!w) return;
+      out[cat] = { first: name(w), second: name(matchLoser(final)), third: third ? name(matchWinner(third)) : '' };
+      return;
+    }
+    const prelim = (D.matches || []).filter(m => m.category === cat && !isKnockout(m));
+    if (!prelim.length || !prelim.every(m => m.status === 'done')) return;
+    const groups = new Set(prelim.map(m => m.group || ''));
+    if (groups.size !== 1) return;
+    const teams = (D.teams || []).filter(t => t.category === cat);
+    const stats = {};
+    teams.forEach(t => { stats[t.id] = { id: t.id, name: t.name, played: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0, pts: 0 }; });
+    prelim.forEach(m => {
+      if (!stats[m.homeId] || !stats[m.awayId]) return;
+      stats[m.homeId].gf += m.scoreHome; stats[m.homeId].ga += m.scoreAway;
+      stats[m.awayId].gf += m.scoreAway; stats[m.awayId].ga += m.scoreHome;
+      if (m.scoreHome > m.scoreAway) stats[m.homeId].pts += 3;
+      else if (m.scoreHome < m.scoreAway) stats[m.awayId].pts += 3;
+      else { stats[m.homeId].pts++; stats[m.awayId].pts++; }
+    });
+    const rows = sortStandings(Object.values(stats), prelim, D.settings.tiebreak || 'gd');
+    if (rows.length) out[cat] = { first: rows[0]?.name || '', second: rows[1]?.name || '', third: rows[2]?.name || '' };
+  });
+  return out;
+}
+
+function renderAwards() {
+  const sec = document.getElementById('awards-section');
+  const el = document.getElementById('awards-body');
+  if (!sec || !el) return;
+  const champions = computeChampions();
+  const awards = D.awards || [];
+  const cats = Object.keys(champions);
+  if (!cats.length && !awards.length) { sec.style.display = 'none'; return; }
+  sec.style.display = '';
+
+  const podium = cats.map(cat => {
+    const c = champions[cat];
+    return `<div class="podium">
+      ${cats.length > 1 || true ? `<div class="podium-cat">${esc(cat)}</div>` : ''}
+      <div class="podium-row first"><span class="podium-rank">🏆 優勝</span><span class="podium-team">${esc(c.first || '—')}</span></div>
+      ${c.second ? `<div class="podium-row second"><span class="podium-rank">準優勝</span><span class="podium-team">${esc(c.second)}</span></div>` : ''}
+      ${c.third ? `<div class="podium-row third"><span class="podium-rank">3位</span><span class="podium-team">${esc(c.third)}</span></div>` : ''}
+    </div>`;
+  }).join('');
+
+  const byCat = {};
+  awards.forEach(a => { const k = a.category || ''; (byCat[k] = byCat[k] || []).push(a); });
+  const order = [...(D.settings.categories || []).filter(c => byCat[c]), ...Object.keys(byCat).filter(c => !(D.settings.categories || []).includes(c))];
+  const awardHtml = order.map(cat => `<div class="award-group">
+    ${order.length > 1 || cats.length ? `<div class="award-group-title">${esc(cat || '表彰')}</div>` : ''}
+    <div class="award-grid">${byCat[cat].map(a => `<div class="award-card">
+      ${a.photo ? `<img class="award-photo" src="${esc(a.photo)}" alt="" loading="lazy" onerror="this.style.display='none'">` : ''}
+      <div class="award-body">
+        <div class="award-title">${esc(a.title)}</div>
+        <div class="award-player">${esc(a.player)}</div>
+        ${a.teamName || teamById(a.teamId) ? `<div class="award-team">${esc(a.teamName || teamById(a.teamId)?.name || '')}</div>` : ''}
+        ${a.comment ? `<div class="award-comment">${esc(a.comment)}</div>` : ''}
+      </div>
+    </div>`).join('')}</div>
+  </div>`).join('');
+
+  el.innerHTML = `${podium ? `<div class="podium-wrap">${podium}</div>` : ''}${awardHtml}`;
+}
+
+// ================================================================
+// LOST ITEMS（忘れ物・落とし物: 保管中のみ表示）
+// ================================================================
+function renderLost() {
+  const sec = document.getElementById('lost-section');
+  const el = document.getElementById('lost-body');
+  if (!sec || !el) return;
+  const all = D.lostItems || [];
+  const keeping = all.filter(x => x.status !== 'returned').sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  if (!all.length) { sec.style.display = 'none'; return; }
+  sec.style.display = '';
+  if (!keeping.length) {
+    el.innerHTML = '<div class="empty compact"><div class="empty-icon">✅</div><p>現在お預かりしている忘れ物はありません</p></div>';
+    return;
+  }
+  el.innerHTML = `<div class="lost-list">${keeping.map(x => `<div class="lost-item">
+      ${x.photo ? `<img class="lost-photo" src="${esc(x.photo)}" alt="" loading="lazy" onclick="openLightbox(this.src)" onerror="this.style.display='none'">` : '<div class="lost-photo ph">🧢</div>'}
+      <div class="lost-body">
+        <div class="lost-name">${esc(x.item)}</div>
+        ${x.desc ? `<div class="lost-desc">${esc(x.desc)}</div>` : ''}
+        <div class="lost-meta">${[x.place ? `発見: ${x.place}` : '', x.date ? fmtDayShort(x.date) : ''].filter(Boolean).map(esc).join(' · ')}</div>
+        ${x.keep ? `<div class="lost-keep">${esc(x.keep)}</div>` : ''}
+      </div>
+    </div>`).join('')}</div>
+    ${all.length > keeping.length ? `<div class="note-line">ほか ${all.length - keeping.length} 点は持ち主に返却済みです</div>` : ''}`;
+}
+
+// ================================================================
+// ARCHIVES（過去の大会）
+// ================================================================
+function archiveEntries() {
+  return Object.values(archives || {}).filter(a => a && a.id)
+    .map(a => ({ ...a, dates: Object.values(a.dates || {}) }))
+    .sort((a, b) => (b.dates[0] || '').localeCompare(a.dates[0] || '') || (b.updatedAt || 0) - (a.updatedAt || 0));
+}
+
+function renderArchives() {
+  const sec = document.getElementById('archives-section');
+  const el = document.getElementById('archives-body');
+  if (!sec || !el) return;
+  const list = archiveEntries().filter(a => a.id !== currentTid);
+  if (!list.length) { sec.style.display = 'none'; return; }
+  sec.style.display = '';
+  el.innerHTML = `<div class="archive-list">${list.map(a => {
+    const champs = Object.entries(a.champions || {}).map(([c, v]) => `${esc(c)} 優勝: <b>${esc(v.first || '')}</b>`).join('　');
+    return `<a class="archive-item" href="?t=${encodeURIComponent(a.id)}#home">
+      <div class="archive-main">
+        <div class="archive-name">${esc(a.name || a.id)}</div>
+        <div class="archive-meta">${esc(fmtDateRange(a.dates) || '日程未設定')}${a.venue ? ' · ' + esc(a.venue) : ''}${a.teams ? ` · ${a.teams}チーム` : ''}</div>
+        ${champs ? `<div class="archive-champs">${champs}</div>` : ''}
+      </div>
+      <span class="doc-arrow">→</span>
+    </a>`;
+  }).join('')}</div>`;
+}
+
+function renderArchiveBanner() {
+  const el = document.getElementById('archive-banner');
+  if (!el) return;
+  if (!archiveMode) { el.style.display = 'none'; el.innerHTML = ''; return; }
+  const cur = archiveEntries().find(a => a.id === currentTid);
+  const name = D.settings.name || cur?.name || currentTid || '';
+  el.style.display = '';
+  el.innerHTML = `<span class="archive-badge">📦 過去大会の記録</span><span class="archive-title">${esc(name)}</span>
+    <a class="archive-back" href="${location.pathname}#home">現在の大会を見る →</a>`;
 }
 
 // ================================================================

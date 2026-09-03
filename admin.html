@@ -1166,6 +1166,90 @@
         </div>
         <div id="doc-list" style="margin-top:16px"></div>
       </div>
+      <div class="settings-section">
+        <h3>表彰（MVP・優秀選手）</h3>
+        <div class="alert alert-info">
+          <span>ℹ️</span>
+          <div>公開ページのホームに「大会結果」として表示されます。優勝・準優勝・3位はトーナメントの結果から自動で表示されるので、ここでは選手の表彰だけ登録してください。</div>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>部門（カテゴリー）</label>
+            <select id="aw-cat" onchange="populateAwardTeams()"></select>
+          </div>
+          <div class="form-group">
+            <label>賞</label>
+            <select id="aw-title" onchange="onAwardTitleChange()"></select>
+            <input type="text" id="aw-title-other" placeholder="賞の名前" style="display:none;margin-top:6px">
+          </div>
+          <div class="form-group">
+            <label>選手名 *</label>
+            <input type="text" id="aw-player" placeholder="例：山田 太郎">
+          </div>
+          <div class="form-group">
+            <label>チーム</label>
+            <select id="aw-team"></select>
+          </div>
+          <div class="form-group full">
+            <label>コメント（任意）</label>
+            <input type="text" id="aw-comment" placeholder="例：決勝で2得点。攻守にわたりチームを牽引">
+          </div>
+          <div class="form-group full">
+            <label>写真URL（任意）</label>
+            <input type="text" id="aw-photo" placeholder="img/mvp-u10.jpg または https://...">
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:10px">
+          <button class="btn btn-primary" id="aw-save-btn" onclick="saveAward()">＋ 追加</button>
+          <button class="btn btn-secondary" id="aw-cancel-btn" style="display:none" onclick="resetAwardForm()">キャンセル</button>
+        </div>
+        <div id="aw-list" style="margin-top:16px"></div>
+      </div>
+      <div class="settings-section">
+        <h3>忘れ物・落とし物</h3>
+        <div class="alert alert-info">
+          <span>ℹ️</span>
+          <div>「保管中」の品だけが公開ページ（情報タブ）に表示されます。持ち主に返したら「返却済にする」を押してください。</div>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>品名 *</label>
+            <input type="text" id="lo-item" placeholder="例：黒のすね当て（片方）">
+          </div>
+          <div class="form-group">
+            <label>特徴・補足</label>
+            <input type="text" id="lo-desc" placeholder="例：名前の記入なし、サイズM">
+          </div>
+          <div class="form-group">
+            <label>発見場所</label>
+            <input type="text" id="lo-place" placeholder="例：コート2 ベンチ横">
+          </div>
+          <div class="form-group">
+            <label>発見日</label>
+            <input type="date" id="lo-date">
+          </div>
+          <div class="form-group full">
+            <label>保管場所・連絡先</label>
+            <input type="text" id="lo-keep" placeholder="例：大会本部で保管。大会後は○○協会（090-xxxx-xxxx）まで">
+          </div>
+          <div class="form-group">
+            <label>写真URL（任意）</label>
+            <input type="text" id="lo-photo" placeholder="img/lost-01.jpg または https://...">
+          </div>
+          <div class="form-group">
+            <label>状態</label>
+            <select id="lo-status">
+              <option value="keeping">保管中</option>
+              <option value="returned">返却済</option>
+            </select>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:10px">
+          <button class="btn btn-primary" id="lo-save-btn" onclick="saveLost()">＋ 追加</button>
+          <button class="btn btn-secondary" id="lo-cancel-btn" style="display:none" onclick="resetLostForm()">キャンセル</button>
+        </div>
+        <div id="lo-list" style="margin-top:16px"></div>
+      </div>
     </div>
 
     <!-- ===== BRACKET (決勝トーナメント) ===== -->
@@ -1275,6 +1359,10 @@
             <input type="url" id="set-photo-url" placeholder="https://photos.app.goo.gl/...">
           </div>
         </div>
+      </div>
+      <div class="settings-section">
+        <h3>大会の切替・過去大会（アーカイブ）</h3>
+        <div id="tour-admin"></div>
       </div>
       <div class="settings-section">
         <h3>クラウド接続（Firebase）</h3>
@@ -1617,31 +1705,42 @@ let isSaving = false;
 //   tournaments/{id}/public … 公開用スナップショット（誰でも読める）
 //   写真(photos)は容量の都合でクラウドに送らない（ローカル専用）
 // ============================================================
-const LSKEY = 'tm_data';
 const FB = { db: null, auth: null, ready: false, user: null };
 let pendingSave = false;
+let currentTid = null;          // Firebase の config/current で解決した大会ID
+let tournamentList = {};        // archives/ の一覧（大会切替・アーカイブ用）
+
+function sanitizeTid(s) {
+  return String(s || 'default').replace(/[.#$\[\]\/\s]/g, '-');
+}
+function tournamentId() {
+  return currentTid || sanitizeTid(window.TOURNAMENT_ID);
+}
+// ローカルキャッシュは大会IDごとに分ける
+function lsKey() { return 'tm_data:' + tournamentId(); }
 
 function loadLocal() {
   try {
-    const s = localStorage.getItem(LSKEY);
-    if (s) state = normalizeState({ ...state, ...JSON.parse(s) });
-    else   state = normalizeState(state);
-  } catch(e) { state = normalizeState(state); }
+    let s = localStorage.getItem(lsKey());
+    // 旧バージョン（大会ID無し）のキャッシュを初回だけ引き継ぐ
+    if (!s && !currentTid && localStorage.getItem('tm_data')) {
+      s = localStorage.getItem('tm_data');
+      localStorage.setItem(lsKey(), s);
+      localStorage.removeItem('tm_data');
+    }
+    state = normalizeState(s ? { ...defaultState(), ...JSON.parse(s) } : defaultState());
+  } catch(e) { state = normalizeState(defaultState()); }
 }
 
 function saveLocal() {
   try {
-    localStorage.setItem(LSKEY, JSON.stringify(state));
+    localStorage.setItem(lsKey(), JSON.stringify(state));
   } catch(e) {}
 }
 
 function firebaseConfigured() {
   const c = window.FIREBASE_CONFIG || {};
   return !!(c.apiKey && c.databaseURL && c.projectId);
-}
-
-function tournamentId() {
-  return String(window.TOURNAMENT_ID || 'default').replace(/[.#$\[\]\/\s]/g, '-');
 }
 
 function tournamentRef(child) {
@@ -1730,9 +1829,11 @@ async function saveCloud() {
   setSyncStatus('syncing', '保存中...');
   try {
     const { photos, ...adminData } = state;
-    await tournamentRef().update({
-      admin:  cleanForCloud(adminData),
-      public: cleanForCloud(buildPublicSnapshot(state))
+    const tid = tournamentId();
+    await FB.db.ref().update({
+      [`tournaments/${tid}/admin`]:  cleanForCloud(adminData),
+      [`tournaments/${tid}/public`]: cleanForCloud(buildPublicSnapshot(state)),
+      [`archives/${tid}`]:           cleanForCloud(buildArchiveSummary(state))
     });
     setSyncStatus('ok', '同期済');
   } catch(e) {
@@ -1773,6 +1874,8 @@ function setupAuthGate() {
     updateFirebaseStatus();
     if (user) {
       overlay.classList.remove('open');
+      await resolveTournament();
+      updateFirebaseStatus();
       await loadCloud();
     } else {
       overlay.classList.add('open');
@@ -2684,6 +2787,7 @@ function renderSettings() {
   document.getElementById('set-map-image').value = (state.venue && state.venue.mapImage) || '';
   document.getElementById('set-parking-image').value = (state.venue && state.venue.parkingImage) || '';
   updateFirebaseStatus();
+  renderTournamentAdmin();
 }
 
 function saveSettings() {
@@ -2846,7 +2950,15 @@ init();
 let editingSponsorId = null;
 let editingDocId = null;
 
-function renderContentAdmin() { renderSponsorList(); renderDocList(); }
+function renderContentAdmin() {
+  renderSponsorList();
+  renderDocList();
+  populateAwardSelects();
+  onAwardTitleChange();
+  if (!document.getElementById('lo-date').value) document.getElementById('lo-date').value = new Date().toISOString().slice(0, 10);
+  renderAwardList();
+  renderLostList();
+}
 
 function renderSponsorList() {
   const el = document.getElementById('sp-list');
@@ -3000,6 +3112,358 @@ function moveItem(key, i, dir) {
   [arr[i], arr[j]] = [arr[j], arr[i]];
   renderContentAdmin();
   scheduleSave();
+}
+
+// ============================================================
+// TOURNAMENT MANAGEMENT（大会の切替・アーカイブ）
+// ------------------------------------------------------------
+//   config/current   … 公開ページが表示する大会ID
+//   archives/{tid}   … 大会一覧用の要約（保存のたびに自動更新）
+// ============================================================
+async function resolveTournament() {
+  if (!FB.ready || !FB.user) return;
+  try {
+    const snap = await FB.db.ref('config/current').once('value');
+    const cur = snap.val();
+    if (!cur) {
+      currentTid = tournamentId();
+      await FB.db.ref('config/current').set(currentTid);
+    } else if (sanitizeTid(cur) !== tournamentId()) {
+      currentTid = sanitizeTid(cur);
+      loadLocal();                 // その大会のローカルキャッシュへ切替
+      updateHomeBadges();
+    } else {
+      currentTid = sanitizeTid(cur);
+    }
+  } catch(e) { console.warn('resolveTournament', e); }
+}
+
+function computeChampions() {
+  const out = {};
+  const name = id => state.teams.find(t => t.id === id)?.name || '';
+  (state.settings.categories || []).forEach(cat => {
+    const list = bracketMatches(cat);
+    if (list.length) {
+      const total = bracketTotalRounds(list);
+      const final = list.find(m => m.round === total && !m.isThirdPlace);
+      const third = list.find(m => m.isThirdPlace);
+      const w = final ? matchWinner(final) : null;
+      if (!w) return;
+      out[cat] = { first: name(w), second: name(matchLoser(final)), third: third ? name(matchWinner(third)) : '' };
+    } else {
+      const st = computeStandings(cat);
+      const keys = Object.keys(st);
+      const prelim = state.matches.filter(m => m.category === cat && !isKnockoutMatch(m));
+      if (keys.length === 1 && prelim.length && prelim.every(m => m.status === 'done')) {
+        const rows = st[keys[0]];
+        out[cat] = { first: rows[0]?.name || '', second: rows[1]?.name || '', third: rows[2]?.name || '' };
+      }
+    }
+  });
+  return out;
+}
+
+function buildArchiveSummary(s) {
+  return {
+    id: tournamentId(),
+    name: s.settings.name || '',
+    dates: s.settings.dates || [],
+    venue: s.settings.venue || '',
+    categories: s.settings.categories || [],
+    teams: (s.teams || []).length,
+    matches: (s.matches || []).length,
+    champions: computeChampions(),
+    awards: (s.awards || []).length,
+    updatedAt: Date.now()
+  };
+}
+
+async function renderTournamentAdmin() {
+  const el = document.getElementById('tour-admin');
+  if (!el) return;
+  if (!FB.ready) {
+    el.innerHTML = '<div class="alert alert-info"><span>ℹ️</span><div>Firebase に接続すると、大会の切替と過去大会のアーカイブが使えます。</div></div>';
+    return;
+  }
+  const cur = tournamentId();
+  let list = {};
+  try { const snap = await FB.db.ref('archives').once('value'); list = snap.val() || {}; } catch(e) {}
+  tournamentList = list;
+  const entries = Object.values(list).filter(Boolean)
+    .sort((a, b) => (((b.dates || [])[0]) || '').localeCompare(((a.dates || [])[0]) || ''));
+  const fmtDates = d => { d = Object.values(d || {}); return d.length ? (d.length > 1 ? `${d[0]} 〜 ${d[d.length - 1]}` : d[0]) : '日程未設定'; };
+  el.innerHTML = `
+    <div class="fb-status-row"><span class="k">現在の大会ID</span><span><b>${esc(cur)}</b></span></div>
+    <div style="font-size:12px;color:var(--text2);margin:6px 0 14px;line-height:1.7">
+      公開ページはこの大会を表示します。大会が終わったら「新しい大会を作成」で次の大会を始めてください。
+      過去の大会はそのまま残り、公開ページの「情報 → 過去の大会」から閲覧できます。
+    </div>
+    <div class="table-wrap"><table>
+      <thead><tr><th>大会名</th><th>日程</th><th>会場</th><th>チーム / 試合</th><th>優勝</th><th style="width:150px"></th></tr></thead>
+      <tbody>${entries.length ? entries.map(a => `<tr style="${a.id === cur ? 'background:rgba(0,212,255,0.06)' : ''}">
+        <td style="font-weight:600">${esc(a.name || a.id)}${a.id === cur ? ' <span class="badge badge-green">表示中</span>' : ''}<div style="font-size:10px;color:var(--text3)">${esc(a.id)}</div></td>
+        <td style="font-size:12px">${esc(fmtDates(a.dates))}</td>
+        <td style="font-size:12px">${esc(a.venue || '')}</td>
+        <td style="font-size:12px">${a.teams || 0} / ${a.matches || 0}</td>
+        <td style="font-size:12px">${esc(Object.entries(a.champions || {}).map(([c, v]) => `${c}: ${v.first}`).join(' / ') || '—')}</td>
+        <td>${a.id === cur ? '' : `<button class="btn btn-secondary btn-sm" onclick="switchTournament('${esc(a.id)}')">この大会を開く</button>`}</td>
+      </tr>`).join('') : '<tr><td colspan="6" style="color:var(--text3)">まだ一覧に大会がありません（データを保存すると自動で登録されます）</td></tr>'}
+      </tbody></table></div>
+    <h4 style="font-size:13px;margin:18px 0 8px">新しい大会を始める</h4>
+    <div class="form-grid">
+      <div class="form-group"><label>大会名 *</label><input type="text" id="new-tour-name" placeholder="例：第13回 ○○フットボールフェスタ"></div>
+      <div class="form-group"><label>初日</label><input type="date" id="new-tour-date"></div>
+      <div class="form-group full">
+        <label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+          <input type="checkbox" id="new-tour-copy" checked style="width:auto">
+          会場・注意事項・スポンサー・資料・施設案内を引き継ぐ（チーム・試合・結果は引き継がない）
+        </label>
+      </div>
+    </div>
+    <button class="btn btn-primary" style="margin-top:6px" onclick="createTournament()">🆕 新しい大会を作成して切り替え</button>`;
+}
+
+async function createTournament() {
+  const name = document.getElementById('new-tour-name').value.trim();
+  const date = document.getElementById('new-tour-date').value;
+  const copy = document.getElementById('new-tour-copy').checked;
+  if (!name) { showToast('大会名を入力してください', 'warn'); return; }
+  if (!FB.ready || !FB.user) { showToast('ログインが必要です', 'warn'); return; }
+  const id = sanitizeTid(`${date || new Date().toISOString().slice(0, 10)}-${Math.random().toString(36).slice(2, 6)}`);
+  showConfirm('新しい大会を作成',
+    `「${name}」を作成し、公開ページの表示をこの大会に切り替えます。現在の大会「${state.settings.name}」はアーカイブとして残ります。よろしいですか？`,
+    async () => {
+      try {
+        clearTimeout(autoSaveTimer);
+        await saveCloud();                          // 現在の大会を最新化（アーカイブ要約も更新）
+        const fresh = defaultState();
+        if (copy) {
+          const s = state.settings;
+          fresh.settings = { ...fresh.settings,
+            venue: s.venue, fee: s.fee, courts: s.courts, categories: s.categories,
+            organizer: s.organizer, cosponsor: s.cosponsor, grades: s.grades, format: s.format, rules: s.rules,
+            mapUrl: s.mapUrl, parkingInfo: s.parkingInfo, tiebreak: s.tiebreak, venueNotes: s.venueNotes, photoAlbumUrl: '' };
+          fresh.sponsors = JSON.parse(JSON.stringify(state.sponsors || []));
+          fresh.docs     = JSON.parse(JSON.stringify(state.docs || []));
+          fresh.venue    = JSON.parse(JSON.stringify(state.venue || {}));
+        }
+        fresh.settings.name  = name;
+        fresh.settings.date  = date || '';
+        fresh.settings.dates = date ? [date] : [];
+        currentTid = id;
+        state = normalizeState(fresh);
+        saveLocal();
+        await FB.db.ref('config/current').set(id);
+        await saveCloud();
+        showToast('新しい大会を作成しました。切り替えます…', 'success');
+        setTimeout(() => location.reload(), 800);
+      } catch(e) { showToast('作成失敗: ' + e.message, 'error'); }
+    });
+}
+
+function switchTournament(id) {
+  if (!FB.ready || !FB.user) return;
+  showConfirm('大会を切り替え', `管理画面と公開ページの表示を「${tournamentList[id]?.name || id}」に切り替えます。よろしいですか？`, async () => {
+    try {
+      clearTimeout(autoSaveTimer);
+      await saveCloud();
+      await FB.db.ref('config/current').set(id);
+      showToast('切り替えました。再読込します…', 'success');
+      setTimeout(() => location.reload(), 600);
+    } catch(e) { showToast('切替失敗: ' + e.message, 'error'); }
+  });
+}
+
+// ============================================================
+// AWARDS（MVP・優秀選手） / LOST ITEMS（忘れ物）
+// ============================================================
+let editingAwardId = null;
+let editingLostId = null;
+const AWARD_TITLES = ['MVP', '優秀選手', '得点王', 'ベストGK', 'フェアプレー賞', '敢闘賞', 'その他'];
+
+function populateAwardSelects() {
+  const cats = state.settings.categories || [];
+  const c = document.getElementById('aw-cat');
+  if (c) {
+    const v = c.value;
+    c.innerHTML = cats.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('');
+    if (cats.includes(v)) c.value = v;
+  }
+  const t = document.getElementById('aw-title');
+  if (t && !t.options.length) t.innerHTML = AWARD_TITLES.map(x => `<option value="${x}">${x}</option>`).join('');
+  populateAwardTeams();
+}
+function populateAwardTeams() {
+  const cat = document.getElementById('aw-cat')?.value;
+  const t = document.getElementById('aw-team');
+  if (!t) return;
+  const v = t.value;
+  t.innerHTML = '<option value="">（チームなし）</option>' +
+    state.teams.filter(x => !cat || x.category === cat).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+  if ([...t.options].some(o => o.value === v)) t.value = v;
+}
+function onAwardTitleChange() {
+  const other = document.getElementById('aw-title-other');
+  if (other) other.style.display = document.getElementById('aw-title').value === 'その他' ? '' : 'none';
+}
+
+function renderAwardList() {
+  const el = document.getElementById('aw-list');
+  if (!el) return;
+  const list = state.awards || [];
+  if (!list.length) { el.innerHTML = '<div class="empty-state"><div class="empty-icon">🏅</div><p>表彰は未登録です</p></div>'; return; }
+  el.innerHTML = `<div class="table-wrap"><table>
+    <thead><tr><th>部門</th><th>賞</th><th>選手</th><th>チーム</th><th>コメント</th><th style="width:200px">操作</th></tr></thead>
+    <tbody>${list.map((a, i) => `<tr>
+      <td>${esc(a.category || '')}</td>
+      <td style="font-weight:700;color:var(--yellow)">${esc(a.title)}</td>
+      <td style="font-weight:600">${esc(a.player)}${a.photo ? ' 📷' : ''}</td>
+      <td style="font-size:12px">${esc(a.teamName || state.teams.find(t => t.id === a.teamId)?.name || '')}</td>
+      <td style="font-size:12px;color:var(--text2)">${esc(a.comment || '')}</td>
+      <td><div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn btn-secondary btn-sm" onclick="moveItem('awards',${i},-1)" ${i === 0 ? 'disabled' : ''}>↑</button>
+        <button class="btn btn-secondary btn-sm" onclick="moveItem('awards',${i},1)" ${i === list.length - 1 ? 'disabled' : ''}>↓</button>
+        <button class="btn btn-secondary btn-sm" onclick="editAward('${a.id}')">編集</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteAward('${a.id}')">削除</button>
+      </div></td></tr>`).join('')}</tbody></table></div>`;
+}
+
+function saveAward() {
+  const player = document.getElementById('aw-player').value.trim();
+  let title = document.getElementById('aw-title').value;
+  if (title === 'その他') title = document.getElementById('aw-title-other').value.trim() || 'その他';
+  if (!player) { showToast('選手名を入力してください', 'warn'); return; }
+  const teamId = document.getElementById('aw-team').value;
+  const a = {
+    id: editingAwardId || uid(),
+    category: document.getElementById('aw-cat').value,
+    title, player, teamId,
+    teamName: state.teams.find(t => t.id === teamId)?.name || '',
+    comment: document.getElementById('aw-comment').value.trim(),
+    photo: document.getElementById('aw-photo').value.trim()
+  };
+  state.awards = state.awards || [];
+  if (editingAwardId) {
+    const i = state.awards.findIndex(x => x.id === editingAwardId);
+    if (i >= 0) state.awards[i] = a; else state.awards.push(a);
+  } else state.awards.push(a);
+  resetAwardForm();
+  renderAwardList();
+  scheduleSave();
+  showToast('表彰を保存しました', 'success');
+}
+function editAward(id) {
+  const a = (state.awards || []).find(x => x.id === id);
+  if (!a) return;
+  editingAwardId = id;
+  populateAwardSelects();
+  document.getElementById('aw-cat').value = a.category || '';
+  populateAwardTeams();
+  const known = AWARD_TITLES.includes(a.title);
+  document.getElementById('aw-title').value = known ? a.title : 'その他';
+  document.getElementById('aw-title-other').value = known ? '' : a.title;
+  onAwardTitleChange();
+  document.getElementById('aw-player').value = a.player || '';
+  document.getElementById('aw-team').value = a.teamId || '';
+  document.getElementById('aw-comment').value = a.comment || '';
+  document.getElementById('aw-photo').value = a.photo || '';
+  document.getElementById('aw-save-btn').textContent = '💾 更新';
+  document.getElementById('aw-cancel-btn').style.display = '';
+  document.getElementById('aw-player').focus();
+}
+function resetAwardForm() {
+  editingAwardId = null;
+  ['aw-player', 'aw-comment', 'aw-photo', 'aw-title-other', 'aw-team'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('aw-title').value = 'MVP';
+  onAwardTitleChange();
+  document.getElementById('aw-save-btn').textContent = '＋ 追加';
+  document.getElementById('aw-cancel-btn').style.display = 'none';
+}
+function deleteAward(id) {
+  showConfirm('表彰削除', 'この表彰を削除しますか？', () => {
+    state.awards = (state.awards || []).filter(x => x.id !== id);
+    if (editingAwardId === id) resetAwardForm();
+    renderAwardList(); scheduleSave(); showToast('削除しました');
+  });
+}
+
+function renderLostList() {
+  const el = document.getElementById('lo-list');
+  if (!el) return;
+  const list = state.lostItems || [];
+  if (!list.length) { el.innerHTML = '<div class="empty-state"><div class="empty-icon">🧢</div><p>忘れ物は未登録です</p></div>'; return; }
+  el.innerHTML = `<div class="table-wrap"><table>
+    <thead><tr><th>状態</th><th>品名</th><th>発見場所 / 日</th><th>保管場所・連絡先</th><th style="width:230px">操作</th></tr></thead>
+    <tbody>${list.map(x => `<tr style="${x.status === 'returned' ? 'opacity:0.55' : ''}">
+      <td>${x.status === 'returned' ? '<span class="badge badge-gray">返却済</span>' : '<span class="badge badge-green">保管中</span>'}</td>
+      <td style="font-weight:600">${esc(x.item)}${x.photo ? ' 📷' : ''}${x.desc ? `<div style="font-size:11px;color:var(--text2)">${esc(x.desc)}</div>` : ''}</td>
+      <td style="font-size:12px">${esc(x.place || '')}${x.date ? `<div style="color:var(--text3)">${esc(x.date)}</div>` : ''}</td>
+      <td style="font-size:12px">${esc(x.keep || '')}</td>
+      <td><div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn btn-secondary btn-sm" onclick="toggleLostStatus('${x.id}')">${x.status === 'returned' ? '保管中に戻す' : '✅ 返却済にする'}</button>
+        <button class="btn btn-secondary btn-sm" onclick="editLost('${x.id}')">編集</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteLost('${x.id}')">削除</button>
+      </div></td></tr>`).join('')}</tbody></table></div>`;
+}
+function saveLost() {
+  const item = document.getElementById('lo-item').value.trim();
+  if (!item) { showToast('品名を入力してください', 'warn'); return; }
+  const x = {
+    id: editingLostId || uid(), item,
+    desc: document.getElementById('lo-desc').value.trim(),
+    place: document.getElementById('lo-place').value.trim(),
+    date: document.getElementById('lo-date').value,
+    keep: document.getElementById('lo-keep').value.trim(),
+    photo: document.getElementById('lo-photo').value.trim(),
+    status: document.getElementById('lo-status').value,
+    createdAt: (state.lostItems || []).find(y => y.id === editingLostId)?.createdAt || Date.now()
+  };
+  state.lostItems = state.lostItems || [];
+  if (editingLostId) {
+    const i = state.lostItems.findIndex(y => y.id === editingLostId);
+    if (i >= 0) state.lostItems[i] = x; else state.lostItems.push(x);
+  } else state.lostItems.unshift(x);
+  resetLostForm();
+  renderLostList();
+  scheduleSave();
+  showToast('忘れ物を保存しました', 'success');
+}
+function editLost(id) {
+  const x = (state.lostItems || []).find(y => y.id === id);
+  if (!x) return;
+  editingLostId = id;
+  document.getElementById('lo-item').value = x.item || '';
+  document.getElementById('lo-desc').value = x.desc || '';
+  document.getElementById('lo-place').value = x.place || '';
+  document.getElementById('lo-date').value = x.date || '';
+  document.getElementById('lo-keep').value = x.keep || '';
+  document.getElementById('lo-photo').value = x.photo || '';
+  document.getElementById('lo-status').value = x.status || 'keeping';
+  document.getElementById('lo-save-btn').textContent = '💾 更新';
+  document.getElementById('lo-cancel-btn').style.display = '';
+  document.getElementById('lo-item').focus();
+}
+function resetLostForm() {
+  editingLostId = null;
+  ['lo-item', 'lo-desc', 'lo-place', 'lo-keep', 'lo-photo'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('lo-date').value = new Date().toISOString().slice(0, 10);
+  document.getElementById('lo-status').value = 'keeping';
+  document.getElementById('lo-save-btn').textContent = '＋ 追加';
+  document.getElementById('lo-cancel-btn').style.display = 'none';
+}
+function toggleLostStatus(id) {
+  const x = (state.lostItems || []).find(y => y.id === id);
+  if (!x) return;
+  x.status = x.status === 'returned' ? 'keeping' : 'returned';
+  x.returnedAt = x.status === 'returned' ? Date.now() : null;
+  renderLostList(); scheduleSave();
+}
+function deleteLost(id) {
+  showConfirm('忘れ物削除', 'この項目を削除しますか？', () => {
+    state.lostItems = (state.lostItems || []).filter(y => y.id !== id);
+    if (editingLostId === id) resetLostForm();
+    renderLostList(); scheduleSave(); showToast('削除しました');
+  });
 }
 
 // ============================================================

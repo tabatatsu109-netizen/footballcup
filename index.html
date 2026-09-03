@@ -42,6 +42,9 @@
   </div>
 </header>
 
+<!-- 過去大会のアーカイブ表示中バナー -->
+<div id="archive-banner" class="archive-banner" style="display:none"></div>
+
 <!-- ================================================================
      TAB NAVIGATION
      ================================================================ -->
@@ -86,6 +89,12 @@
         <div class="hero-meta-item"><span class="hero-meta-icon">📅</span><span id="hero-date">—</span></div>
         <div class="hero-meta-item"><span class="hero-meta-icon">📍</span><span id="hero-venue">—</span></div>
       </div>
+    </section>
+
+    <!-- 大会結果（優勝チーム・表彰。結果が出たら表示） -->
+    <section class="section" id="awards-section" style="display:none">
+      <div class="section-header"><h2 class="section-title">大会結果</h2></div>
+      <div id="awards-body"></div>
     </section>
 
     <!-- 進行中 / 次の試合 -->
@@ -218,6 +227,16 @@
     <section class="section" id="teams-section" style="display:none">
       <div class="section-header"><h2 class="section-title">参加チーム</h2></div>
       <div id="teams-body"></div>
+    </section>
+
+    <section class="section" id="lost-section" style="display:none">
+      <div class="section-header"><h2 class="section-title">忘れ物・落とし物</h2></div>
+      <div id="lost-body"></div>
+    </section>
+
+    <section class="section" id="archives-section" style="display:none">
+      <div class="section-header"><h2 class="section-title">過去の大会</h2></div>
+      <div id="archives-body"></div>
     </section>
 
     <section class="section" id="photos-section" style="display:none">
