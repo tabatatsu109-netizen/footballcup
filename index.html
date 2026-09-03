@@ -138,8 +138,10 @@
         <h2 class="section-title">試合スケジュール</h2>
       </div>
       <div class="filter-row" style="margin-bottom:14px">
+        <div class="filter-tabs" id="sched-view"></div>
         <div class="filter-tabs" id="day-filters"></div>
         <div class="filter-tabs" id="sched-filters"></div>
+        <div id="sched-team-wrap" style="display:none"></div>
       </div>
       <div class="schedule-cards" id="schedule-cards"></div>
     </section>
@@ -188,6 +190,10 @@
       <div id="venue-body"></div>
     </section>
     <section class="section">
+      <div class="section-header"><h2 class="section-title">施設案内</h2></div>
+      <div id="facility-body"></div>
+    </section>
+    <section class="section">
       <div class="section-header"><h2 class="section-title">駐車場案内</h2></div>
       <div id="parking-body"></div>
     </section>
@@ -202,6 +208,16 @@
     <section class="section">
       <div class="section-header"><h2 class="section-title">大会概要</h2></div>
       <div id="overview-body"></div>
+    </section>
+
+    <section class="section" id="docs-section" style="display:none">
+      <div class="section-header"><h2 class="section-title">大会資料</h2></div>
+      <div id="docs-body"></div>
+    </section>
+
+    <section class="section" id="teams-section" style="display:none">
+      <div class="section-header"><h2 class="section-title">参加チーム</h2></div>
+      <div id="teams-body"></div>
     </section>
 
     <section class="section" id="photos-section" style="display:none">

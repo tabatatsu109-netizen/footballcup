@@ -18,6 +18,8 @@ let activeDay = 'all';    // 'all' | 'YYYY-MM-DD'
 let schedCat  = 'all';
 let standCat  = 'all';
 let schedMine = false;    // 日程を「マイチームのみ」に絞る
+let schedView = 'time';   // 'time' 時刻順 | 'court' コート別 | 'team' チーム別
+let schedTeam = '';       // チーム別表示で選んだチーム
 let myTeamId  = null;     // 端末に保存したマイチーム
 let dbRef = null;
 
@@ -196,7 +198,8 @@ function renderDayFilters() {
   const el = document.getElementById('day-filters');
   if (!el) return;
   const days = tournamentDays();
-  if (days.length <= 1) { el.innerHTML = ''; el.style.display = 'none'; return; }
+  const hidden = days.length <= 1 || (schedMine && myTeamId) || schedView === 'team';
+  if (hidden) { el.innerHTML = ''; el.style.display = 'none'; return; }
   el.style.display = '';
   const today = todayStr();
   el.innerHTML = days.map(d =>
@@ -232,6 +235,7 @@ function renderAll() {
   renderToday();
   renderNotices();
   renderResults();
+  renderSchedView();
   renderDayFilters();
   renderCategoryFilters();
   renderSchedule();
@@ -239,6 +243,8 @@ function renderAll() {
   renderBracket();
   renderVenue();
   renderOverview();
+  renderDocs();
+  renderTeamsPublic();
   renderPhotos();
   renderSponsors();
 }
@@ -406,8 +412,38 @@ function setCatFilter(containerId, cat) {
 
 function toggleSchedMine() {
   schedMine = !schedMine;
+  renderSchedView();
+  renderDayFilters();
   renderCategoryFilters();
   renderSchedule();
+}
+
+// ---- 表示切替: 時刻順 / コート別 / チーム別 ----
+function renderSchedView() {
+  const el = document.getElementById('sched-view');
+  if (!el) return;
+  const views = [['time', '時刻順'], ['court', 'コート別'], ['team', 'チーム別']];
+  const mineOn = schedMine && myTeamId;
+  el.innerHTML = views.map(([v, l]) =>
+    `<button class="filter-tab view ${!mineOn && schedView === v ? 'active' : ''}" onclick="setSchedView('${v}')">${l}</button>`).join('');
+}
+function setSchedView(v) {
+  schedView = v;
+  schedMine = false;
+  renderSchedView();
+  renderDayFilters();
+  renderCategoryFilters();
+  renderSchedule();
+}
+function setSchedTeam(id) {
+  schedTeam = id || '';
+  renderSchedule();
+}
+function renderSchedTeamSelect(show) {
+  const w = document.getElementById('sched-team-wrap');
+  if (!w) return;
+  w.style.display = show ? '' : 'none';
+  if (show) w.innerHTML = teamSelectHtml(schedTeam, 'setSchedTeam', 'チームを選ぶ…');
 }
 
 // ================================================================
@@ -417,31 +453,54 @@ function renderSchedule() {
   const el = document.getElementById('schedule-cards');
   if (!el) return;
   let matches = [...(D.matches || [])];
-  const mineMode = schedMine && myTeamId && teamById(myTeamId);
+  const mineMode  = !!(schedMine && myTeamId && teamById(myTeamId));
+  const teamMode  = !mineMode && schedView === 'team';
+  const courtMode = !mineMode && schedView === 'court';
+  renderSchedTeamSelect(teamMode);
+
   if (mineMode) {
     matches = matches.filter(m => m.homeId === myTeamId || m.awayId === myTeamId);
+  } else if (teamMode) {
+    if (!schedTeam || !teamById(schedTeam)) {
+      el.innerHTML = '<div class="empty compact"><div class="empty-icon">👆</div><p>上のリストからチームを選ぶと、そのチームの全試合を表示します</p></div>';
+      return;
+    }
+    matches = matches.filter(m => m.homeId === schedTeam || m.awayId === schedTeam);
   } else {
     if (schedCat !== 'all') matches = matches.filter(m => m.category === schedCat);
     if (activeDay !== 'all') matches = matches.filter(m => (m.date || '') === activeDay || (!m.date && tournamentDays()[0] === activeDay));
   }
-  matches.sort(byDateTime);
+  const multi = tournamentDays().length > 1;
+  if (courtMode) {
+    matches.sort((a, b) => (a.date || '').localeCompare(b.date || '')
+      || (a.court || '').localeCompare(b.court || '', 'ja', { numeric: true })
+      || byDateTime(a, b));
+  } else {
+    matches.sort(byDateTime);
+  }
 
   if (matches.length === 0) {
-    el.innerHTML = `<div class="empty"><div class="empty-icon">📋</div><p>${mineMode ? 'マイチームの試合はまだ登録されていません' : 'この条件の試合はありません'}</p></div>`;
+    el.innerHTML = `<div class="empty"><div class="empty-icon">📋</div><p>${mineMode ? 'マイチームの試合はまだ登録されていません' : teamMode ? 'このチームの試合はまだ登録されていません' : 'この条件の試合はありません'}</p></div>`;
     return;
   }
   const statusLabel = { live: '進行中', done: '終了', scheduled: '予定' };
   const statusClass = { live: 'status-live', done: 'status-done', scheduled: '' };
   const badgeCls    = { live: 'badge-live', done: 'badge-done', scheduled: 'badge-scheduled' };
 
-  // 全日程表示・マイチーム表示のときは日付見出しを挟む
-  let lastDate = null;
-  const showHeaders = (mineMode || activeDay === 'all') && tournamentDays().length > 1;
+  // 見出し: 全日程・マイチーム・チーム別は日付ごと、コート別はコートごと
+  let lastKey = null;
+  const showDateHeaders = (mineMode || teamMode || activeDay === 'all') && multi;
   el.innerHTML = matches.map(m => {
     let header = '';
-    if (showHeaders && m.date !== lastDate) {
-      lastDate = m.date;
-      header = `<div class="day-heading">${m.date ? fmtDateJa(m.date) : '日付未設定'}</div>`;
+    const dateLabel = m.date ? fmtDateJa(m.date) : '日付未設定';
+    const key = courtMode
+      ? `${showDateHeaders ? (m.date || '') + '|' : ''}${m.court || ''}`
+      : (showDateHeaders ? (m.date || '') : null);
+    if (key !== null && key !== lastKey) {
+      lastKey = key;
+      header = courtMode
+        ? `<div class="day-heading court">${esc(m.court || 'コート未定')}${showDateHeaders ? `<span class="sub">${dateLabel}</span>` : ''}</div>`
+        : `<div class="day-heading">${dateLabel}</div>`;
     }
     const home = slotName(m, 'home');
     const away = slotName(m, 'away');
@@ -605,6 +664,81 @@ function renderVenue() {
       ? `<div class="prose">${esc(s.rules)}</div>`
       : '<div class="empty compact"><p>注意事項は準備中です</p></div>';
   }
+  const fEl = document.getElementById('facility-body');
+  if (fEl) {
+    fEl.innerHTML = s.venueNotes
+      ? `<div class="prose facility">${esc(s.venueNotes)}</div>`
+      : '<div class="empty compact"><p>施設案内は準備中です</p></div>';
+  }
+}
+
+// ================================================================
+// DOCS（大会資料ダウンロード）
+// ================================================================
+function renderDocs() {
+  const sec = document.getElementById('docs-section');
+  const el = document.getElementById('docs-body');
+  if (!sec || !el) return;
+  const docs = D.docs || [];
+  if (!docs.length) { sec.style.display = 'none'; return; }
+  sec.style.display = '';
+  const icon = u => /\.pdf(\?|$)/i.test(u) ? '📄' : /drive\.google|docs\.google/.test(u) ? '📁' : /\.(png|jpe?g|gif|webp)(\?|$)/i.test(u) ? '🖼️' : '🔗';
+  el.innerHTML = `<div class="doc-list">${docs.map(d => `
+    <a class="doc-item" href="${esc(d.url)}" target="_blank" rel="noopener">
+      <span class="doc-icon">${icon(d.url || '')}</span>
+      <span class="doc-text"><span class="doc-title">${esc(d.title)}</span>${d.note ? `<span class="doc-note">${esc(d.note)}</span>` : ''}</span>
+      <span class="doc-arrow">↗</span>
+    </a>`).join('')}</div>`;
+}
+
+// ================================================================
+// TEAMS（参加チーム一覧）
+// ================================================================
+function renderTeamsPublic() {
+  const sec = document.getElementById('teams-section');
+  const el = document.getElementById('teams-body');
+  if (!sec || !el) return;
+  const teams = D.teams || [];
+  if (!teams.length) { sec.style.display = 'none'; return; }
+  sec.style.display = '';
+  const cats = D.settings.categories || [];
+  const byCat = {};
+  teams.forEach(t => { const c = t.category || ''; (byCat[c] = byCat[c] || []).push(t); });
+  const keys = [...cats.filter(c => byCat[c]), ...Object.keys(byCat).filter(c => !cats.includes(c))];
+  el.innerHTML = keys.map(c => `<div class="team-group">
+    ${keys.length > 1 ? `<div class="team-group-title">${esc(c || 'その他')}<span>${byCat[c].length}チーム</span></div>` : ''}
+    <div class="team-grid">${byCat[c].slice().sort((a, b) => a.name.localeCompare(b.name, 'ja')).map(teamCardHtml).join('')}</div>
+  </div>`).join('');
+}
+
+function teamCardHtml(t) {
+  const initial = (t.name || '?').trim().charAt(0);
+  const logo = (t.logo
+    ? `<img class="team-logo" src="${esc(t.logo)}" alt="" loading="lazy" onerror="this.style.display='none';this.nextElementSibling.style.display=''">`
+    : '') + `<div class="team-logo ph" ${t.logo ? 'style="display:none"' : ''}>${esc(initial)}</div>`;
+  return `<div class="team-card ${t.id === myTeamId ? 'mine' : ''}">
+    ${logo}
+    <div class="team-card-body">
+      <div class="team-card-name">${t.id === myTeamId ? '<span class="myteam-star">★</span> ' : ''}${esc(t.name)}</div>
+      ${t.region ? `<div class="team-card-region">📍 ${esc(t.region)}</div>` : ''}
+      ${t.intro ? `<div class="team-card-intro">${esc(t.intro)}</div>` : ''}
+      ${snsLinkHtml(t.sns)}
+    </div>
+  </div>`;
+}
+
+function snsLinkHtml(sns) {
+  if (!sns) return '';
+  const urls = String(sns).split(/[\s,、]+/).filter(u => /^https?:\/\//i.test(u));
+  if (!urls.length) return '';
+  const label = u =>
+    /instagram\.com/i.test(u) ? 'Instagram' :
+    /(twitter|x)\.com/i.test(u) ? 'X' :
+    /facebook\.com/i.test(u) ? 'Facebook' :
+    /youtube\.com|youtu\.be/i.test(u) ? 'YouTube' :
+    /tiktok\.com/i.test(u) ? 'TikTok' :
+    /line\.me|lin\.ee/i.test(u) ? 'LINE' : 'Web';
+  return `<div class="team-card-links">${urls.map(u => `<a href="${esc(u)}" target="_blank" rel="noopener">${label(u)} ↗</a>`).join('')}</div>`;
 }
 
 // ================================================================
@@ -668,8 +802,13 @@ function renderSponsors() {
   if (list.length === 0) { sec.style.display = 'none'; return; }
   sec.style.display = '';
   const card = sp => {
-    const inner = sp.logo ? `<img src="${esc(sp.logo)}" alt="${esc(sp.name)}">` : `<span>${esc(sp.name)}</span>`;
-    return sp.url ? `<a class="sponsor-card" href="${esc(sp.url)}" target="_blank" rel="noopener">${inner}</a>` : `<div class="sponsor-card">${inner}</div>`;
+    const inner = `${sp.logo ? `<img src="${esc(sp.logo)}" alt="" loading="lazy" onerror="this.style.display='none'">` : ''}
+      <span class="sponsor-name">${esc(sp.name)}</span>
+      ${sp.intro ? `<span class="sponsor-intro">${esc(sp.intro)}</span>` : ''}
+      ${sp.url ? '<span class="sponsor-link">Webサイト ↗</span>' : ''}`;
+    return sp.url
+      ? `<a class="sponsor-card ${sp.tier === 'gold' ? 'gold' : ''}" href="${esc(sp.url)}" target="_blank" rel="noopener">${inner}</a>`
+      : `<div class="sponsor-card ${sp.tier === 'gold' ? 'gold' : ''}">${inner}</div>`;
   };
   const gold = list.filter(s => s.tier === 'gold');
   const silver = list.filter(s => s.tier !== 'gold');
@@ -750,13 +889,13 @@ function renderMyTeam() {
   </div>`;
 }
 
-function teamSelectHtml(current) {
+function teamSelectHtml(current, handler = 'setMyTeam', placeholder = 'チームを選択…') {
   const cats = D.settings.categories || [];
   const byCat = {};
   (D.teams || []).forEach(t => { const c = t.category || ''; (byCat[c] = byCat[c] || []).push(t); });
   const keys = [...cats.filter(c => byCat[c]), ...Object.keys(byCat).filter(c => !cats.includes(c))];
-  return `<select class="myteam-select" onchange="setMyTeam(this.value)" aria-label="マイチームを選択">
-    <option value="">チームを選択…</option>
+  return `<select class="myteam-select" onchange="${handler}(this.value)" aria-label="チームを選択">
+    <option value="">${placeholder}</option>
     ${keys.map(c => `<optgroup label="${esc(c || 'その他')}">${byCat[c].slice().sort((a, b) => a.name.localeCompare(b.name, 'ja'))
       .map(t => `<option value="${esc(t.id)}" ${t.id === current ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</optgroup>`).join('')}
   </select>`;

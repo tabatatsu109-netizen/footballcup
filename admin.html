@@ -617,6 +617,11 @@
           <div class="card-desc">組み合わせ生成・予選結果から自動割当・勝者の自動進出</div>
           <div class="card-badge" id="badge-bracket">0</div>
         </div>
+        <div class="menu-card" onclick="showScreen('content')" style="--accent-card:#26c6da">
+          <div class="card-icon">📣</div>
+          <div class="card-title">公開コンテンツ</div>
+          <div class="card-desc">スポンサー・大会資料ダウンロード</div>
+        </div>
         <div class="menu-card" onclick="showScreen('referee')" style="--accent-card:#bb86fc">
           <div class="card-icon">🟨</div>
           <div class="card-title">審判管理</div>
@@ -1093,6 +1098,76 @@
       </div>
     </div>
 
+    <!-- ===== PUBLIC CONTENT (スポンサー・資料) ===== -->
+    <div id="screen-content" class="screen">
+      <div class="page-header">
+        <div class="page-title">📣 公開コンテンツ</div>
+      </div>
+      <div class="settings-section">
+        <h3>協賛スポンサー</h3>
+        <div class="alert alert-info">
+          <span>ℹ️</span>
+          <div>公開ページの「情報」タブに表示されます。ロゴ画像はリポジトリの <code>img/</code> フォルダに置いて <code>img/sponsor-xxx.png</code> と指定するか、画像のURLを貼ってください。</div>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>企業・団体名 *</label>
+            <input type="text" id="sp-name" placeholder="例：△△株式会社">
+          </div>
+          <div class="form-group">
+            <label>枠</label>
+            <select id="sp-tier">
+              <option value="gold">🥇 ゴールド</option>
+              <option value="silver" selected>🥈 シルバー</option>
+            </select>
+          </div>
+          <div class="form-group full">
+            <label>ロゴ画像URL</label>
+            <input type="text" id="sp-logo" placeholder="img/sponsor-xxx.png または https://...">
+          </div>
+          <div class="form-group full">
+            <label>リンク先URL</label>
+            <input type="url" id="sp-url" placeholder="https://...">
+          </div>
+          <div class="form-group full">
+            <label>紹介文（任意）</label>
+            <textarea id="sp-intro" rows="2" placeholder="例：地域のスポーツ振興を応援しています"></textarea>
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:10px">
+          <button class="btn btn-primary" id="sp-save-btn" onclick="saveSponsor()">＋ 追加</button>
+          <button class="btn btn-secondary" id="sp-cancel-btn" style="display:none" onclick="resetSponsorForm()">キャンセル</button>
+        </div>
+        <div id="sp-list" style="margin-top:16px"></div>
+      </div>
+      <div class="settings-section">
+        <h3>大会資料（ダウンロード）</h3>
+        <div class="alert alert-info">
+          <span>ℹ️</span>
+          <div>要項・組み合わせ・注意事項・駐車場図・審判割などのPDF。リポジトリの <code>docs/</code> フォルダに置いて <code>docs/youkou.pdf</code> と指定するか、Google Drive の共有リンク（「リンクを知っている全員」）を貼ってください。</div>
+        </div>
+        <div class="form-grid">
+          <div class="form-group">
+            <label>資料名 *</label>
+            <input type="text" id="doc-title" placeholder="例：大会要項">
+          </div>
+          <div class="form-group">
+            <label>URL *</label>
+            <input type="text" id="doc-url" placeholder="docs/youkou.pdf または https://drive.google.com/...">
+          </div>
+          <div class="form-group full">
+            <label>補足（任意）</label>
+            <input type="text" id="doc-note" placeholder="例：9/1 更新版">
+          </div>
+        </div>
+        <div style="display:flex;gap:10px;margin-top:10px">
+          <button class="btn btn-primary" id="doc-save-btn" onclick="saveDoc()">＋ 追加</button>
+          <button class="btn btn-secondary" id="doc-cancel-btn" style="display:none" onclick="resetDocForm()">キャンセル</button>
+        </div>
+        <div id="doc-list" style="margin-top:16px"></div>
+      </div>
+    </div>
+
     <!-- ===== BRACKET (決勝トーナメント) ===== -->
     <div id="screen-bracket" class="screen">
       <div class="page-header">
@@ -1188,6 +1263,14 @@
             <input type="text" id="set-parking-image" placeholder="例：img/parking.png または https://...">
           </div>
           <div class="form-group full">
+            <label>施設案内（アクセス・本部・トイレ・アップ場所・救護など。公開ページの会場タブに表示）</label>
+            <textarea id="set-venue-notes" rows="5" placeholder="例：
+【アクセス】○○駅 東口から徒歩12分／バス「運動公園前」下車すぐ
+【本部】管理棟1F（受付・救護もこちら）
+【トイレ】管理棟・第2駐車場横
+【アップ場所】第3グラウンド（芝生）"></textarea>
+          </div>
+          <div class="form-group full">
             <label>Google フォト 共有アルバム URL</label>
             <input type="url" id="set-photo-url" placeholder="https://photos.app.goo.gl/...">
           </div>
@@ -1263,8 +1346,27 @@
           <input type="date" id="f-team-paiddate">
         </div>
         <div class="form-group full">
-          <label>メモ</label>
+          <label>メモ（内部用・公開されません）</label>
           <textarea id="f-team-note" rows="2" placeholder="備考など"></textarea>
+        </div>
+        <div class="form-group full" style="border-top:1px solid var(--border);padding-top:14px;margin-top:4px">
+          <label style="color:var(--accent)">▼ 公開プロフィール（公開ページの「参加チーム」に表示）</label>
+        </div>
+        <div class="form-group">
+          <label>地域</label>
+          <input type="text" id="f-team-region" placeholder="例：横浜市青葉区">
+        </div>
+        <div class="form-group">
+          <label>ロゴ画像URL</label>
+          <input type="text" id="f-team-logo" placeholder="img/team-xxx.png または https://...">
+        </div>
+        <div class="form-group full">
+          <label>紹介文</label>
+          <textarea id="f-team-intro" rows="2" placeholder="例：地域密着で20年。今年こそ優勝を目指します！"></textarea>
+        </div>
+        <div class="form-group full">
+          <label>SNS・WebサイトURL（複数はカンマ区切り）</label>
+          <input type="text" id="f-team-sns" placeholder="https://www.instagram.com/xxx, https://x.com/xxx">
         </div>
       </div>
     </div>
@@ -1455,7 +1557,8 @@ function defaultSettings() {
     mapUrl: '',          // 会場 Google マップ
     parkingInfo: '',     // 駐車場案内
     photoAlbumUrl: '',   // Google フォト共有アルバム
-    tiebreak: 'gd'       // 順位決定: 'gd'=得失点差→総得点 / 'h2h'=直接対決→得失点差→総得点
+    tiebreak: 'gd',      // 順位決定: 'gd'=得失点差→総得点 / 'h2h'=直接対決→得失点差→総得点
+    venueNotes: ''       // 施設案内（アクセス・本部・トイレ・アップ場所）
   };
 }
 
@@ -1563,7 +1666,7 @@ function initFirebase() {
 // ---- 公開用スナップショット（個人情報を含めない） ----
 const PUBLIC_SETTINGS_KEYS = [
   'name','date','dates','venue','fee','courts','categories',
-  'organizer','cosponsor','grades','format','rules','mapUrl','parkingInfo','photoAlbumUrl','tiebreak'
+  'organizer','cosponsor','grades','format','rules','mapUrl','parkingInfo','photoAlbumUrl','tiebreak','venueNotes'
 ];
 
 function buildPublicSnapshot(s) {
@@ -1746,6 +1849,7 @@ function showScreen(id) {
     case 'settings': renderSettings(); break;
     case 'wizard': initWizard(); break;
     case 'bracket': renderBracketAdmin(); break;
+    case 'content': renderContentAdmin(); break;
   }
 }
 
@@ -1807,6 +1911,10 @@ function openTeamModal(id = null) {
     document.getElementById('f-team-paid').value = t.paid || 'unpaid';
     document.getElementById('f-team-paiddate').value = t.paidDate || '';
     document.getElementById('f-team-note').value = t.note || '';
+    document.getElementById('f-team-region').value = t.region || '';
+    document.getElementById('f-team-logo').value = t.logo || '';
+    document.getElementById('f-team-intro').value = t.intro || '';
+    document.getElementById('f-team-sns').value = t.sns || '';
   } else {
     document.getElementById('f-team-name').value = '';
     document.getElementById('f-team-date').value = new Date().toISOString().split('T')[0];
@@ -1816,6 +1924,10 @@ function openTeamModal(id = null) {
     document.getElementById('f-team-paid').value = 'unpaid';
     document.getElementById('f-team-paiddate').value = '';
     document.getElementById('f-team-note').value = '';
+    document.getElementById('f-team-region').value = '';
+    document.getElementById('f-team-logo').value = '';
+    document.getElementById('f-team-intro').value = '';
+    document.getElementById('f-team-sns').value = '';
   }
   openModal('team-modal');
 }
@@ -1834,7 +1946,11 @@ function saveTeam() {
     email: document.getElementById('f-team-email').value.trim(),
     paid: document.getElementById('f-team-paid').value,
     paidDate: document.getElementById('f-team-paiddate').value,
-    note: document.getElementById('f-team-note').value.trim()
+    note: document.getElementById('f-team-note').value.trim(),
+    region: document.getElementById('f-team-region').value.trim(),
+    logo: document.getElementById('f-team-logo').value.trim(),
+    intro: document.getElementById('f-team-intro').value.trim(),
+    sns: document.getElementById('f-team-sns').value.trim()
   };
   if (editingTeamId) {
     const idx = state.teams.findIndex(t => t.id === editingTeamId);
@@ -2564,6 +2680,7 @@ function renderSettings() {
   document.getElementById('set-parking').value = s.parkingInfo || '';
   document.getElementById('set-photo-url').value = s.photoAlbumUrl || '';
   document.getElementById('set-tiebreak').value = s.tiebreak || 'gd';
+  document.getElementById('set-venue-notes').value = s.venueNotes || '';
   document.getElementById('set-map-image').value = (state.venue && state.venue.mapImage) || '';
   document.getElementById('set-parking-image').value = (state.venue && state.venue.parkingImage) || '';
   updateFirebaseStatus();
@@ -2585,7 +2702,8 @@ function saveSettings() {
     mapUrl: document.getElementById('set-map-url').value.trim(),
     parkingInfo: document.getElementById('set-parking').value.trim(),
     photoAlbumUrl: document.getElementById('set-photo-url').value.trim(),
-    tiebreak: document.getElementById('set-tiebreak').value || 'gd'
+    tiebreak: document.getElementById('set-tiebreak').value || 'gd',
+    venueNotes: document.getElementById('set-venue-notes').value.trim()
   };
   state.venue = {
     ...(state.venue || {}),
@@ -2721,6 +2839,168 @@ async function init() {
 }
 
 init();
+
+// ============================================================
+// PUBLIC CONTENT（スポンサー・大会資料）
+// ============================================================
+let editingSponsorId = null;
+let editingDocId = null;
+
+function renderContentAdmin() { renderSponsorList(); renderDocList(); }
+
+function renderSponsorList() {
+  const el = document.getElementById('sp-list');
+  const list = state.sponsors || [];
+  if (!list.length) { el.innerHTML = '<div class="empty-state"><div class="empty-icon">🤝</div><p>スポンサーは未登録です</p></div>'; return; }
+  const tierLabel = t => t === 'gold'
+    ? '<span class="badge" style="background:rgba(255,214,0,0.15);color:#ffd600">🥇 ゴールド</span>'
+    : '<span class="badge badge-gray">🥈 シルバー</span>';
+  el.innerHTML = `<div class="table-wrap"><table>
+    <thead><tr><th style="width:110px">枠</th><th>名称</th><th>ロゴ</th><th>リンク</th><th>紹介文</th><th style="width:200px">操作</th></tr></thead>
+    <tbody>${list.map((s, i) => `<tr>
+      <td>${tierLabel(s.tier)}</td>
+      <td style="font-weight:600">${esc(s.name)}</td>
+      <td>${s.logo ? `<img src="${esc(s.logo)}" alt="" style="max-height:32px;max-width:110px;background:#fff;border-radius:4px;padding:2px">` : '<span style="color:var(--text3)">—</span>'}</td>
+      <td style="font-size:12px;max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${s.url ? `<a href="${esc(s.url)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(s.url)}</a>` : '<span style="color:var(--text3)">—</span>'}</td>
+      <td style="font-size:12px;color:var(--text2)">${esc(s.intro || '')}</td>
+      <td><div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn btn-secondary btn-sm" onclick="moveItem('sponsors',${i},-1)" ${i === 0 ? 'disabled' : ''}>↑</button>
+        <button class="btn btn-secondary btn-sm" onclick="moveItem('sponsors',${i},1)" ${i === list.length - 1 ? 'disabled' : ''}>↓</button>
+        <button class="btn btn-secondary btn-sm" onclick="editSponsor('${s.id}')">編集</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteSponsor('${s.id}')">削除</button>
+      </div></td>
+    </tr>`).join('')}</tbody></table></div>`;
+}
+
+function saveSponsor() {
+  const name = document.getElementById('sp-name').value.trim();
+  if (!name) { showToast('企業・団体名を入力してください', 'warn'); return; }
+  const sp = {
+    id: editingSponsorId || uid(), name,
+    tier: document.getElementById('sp-tier').value,
+    logo: document.getElementById('sp-logo').value.trim(),
+    url: document.getElementById('sp-url').value.trim(),
+    intro: document.getElementById('sp-intro').value.trim()
+  };
+  state.sponsors = state.sponsors || [];
+  if (editingSponsorId) {
+    const i = state.sponsors.findIndex(s => s.id === editingSponsorId);
+    if (i >= 0) state.sponsors[i] = sp; else state.sponsors.push(sp);
+  } else {
+    state.sponsors.push(sp);
+  }
+  resetSponsorForm();
+  renderSponsorList();
+  scheduleSave();
+  showToast('スポンサーを保存しました', 'success');
+}
+
+function editSponsor(id) {
+  const s = (state.sponsors || []).find(x => x.id === id);
+  if (!s) return;
+  editingSponsorId = id;
+  document.getElementById('sp-name').value = s.name || '';
+  document.getElementById('sp-tier').value = s.tier || 'silver';
+  document.getElementById('sp-logo').value = s.logo || '';
+  document.getElementById('sp-url').value = s.url || '';
+  document.getElementById('sp-intro').value = s.intro || '';
+  document.getElementById('sp-save-btn').textContent = '💾 更新';
+  document.getElementById('sp-cancel-btn').style.display = '';
+  document.getElementById('sp-name').focus();
+}
+
+function resetSponsorForm() {
+  editingSponsorId = null;
+  ['sp-name', 'sp-logo', 'sp-url', 'sp-intro'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('sp-tier').value = 'silver';
+  document.getElementById('sp-save-btn').textContent = '＋ 追加';
+  document.getElementById('sp-cancel-btn').style.display = 'none';
+}
+
+function deleteSponsor(id) {
+  showConfirm('スポンサー削除', 'このスポンサーを削除しますか？', () => {
+    state.sponsors = (state.sponsors || []).filter(s => s.id !== id);
+    if (editingSponsorId === id) resetSponsorForm();
+    renderSponsorList();
+    scheduleSave();
+    showToast('削除しました');
+  });
+}
+
+function renderDocList() {
+  const el = document.getElementById('doc-list');
+  const list = state.docs || [];
+  if (!list.length) { el.innerHTML = '<div class="empty-state"><div class="empty-icon">📄</div><p>資料は未登録です</p></div>'; return; }
+  el.innerHTML = `<div class="table-wrap"><table>
+    <thead><tr><th>資料名</th><th>URL</th><th>補足</th><th style="width:200px">操作</th></tr></thead>
+    <tbody>${list.map((d, i) => `<tr>
+      <td style="font-weight:600">${esc(d.title)}</td>
+      <td style="font-size:12px;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><a href="${esc(d.url)}" target="_blank" rel="noopener" style="color:var(--accent)">${esc(d.url)}</a></td>
+      <td style="font-size:12px;color:var(--text2)">${esc(d.note || '')}</td>
+      <td><div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn btn-secondary btn-sm" onclick="moveItem('docs',${i},-1)" ${i === 0 ? 'disabled' : ''}>↑</button>
+        <button class="btn btn-secondary btn-sm" onclick="moveItem('docs',${i},1)" ${i === list.length - 1 ? 'disabled' : ''}>↓</button>
+        <button class="btn btn-secondary btn-sm" onclick="editDoc('${d.id}')">編集</button>
+        <button class="btn btn-danger btn-sm" onclick="deleteDoc('${d.id}')">削除</button>
+      </div></td>
+    </tr>`).join('')}</tbody></table></div>`;
+}
+
+function saveDoc() {
+  const title = document.getElementById('doc-title').value.trim();
+  const url = document.getElementById('doc-url').value.trim();
+  if (!title || !url) { showToast('資料名とURLを入力してください', 'warn'); return; }
+  const doc = { id: editingDocId || uid(), title, url, note: document.getElementById('doc-note').value.trim() };
+  state.docs = state.docs || [];
+  if (editingDocId) {
+    const i = state.docs.findIndex(d => d.id === editingDocId);
+    if (i >= 0) state.docs[i] = doc; else state.docs.push(doc);
+  } else {
+    state.docs.push(doc);
+  }
+  resetDocForm();
+  renderDocList();
+  scheduleSave();
+  showToast('資料を保存しました', 'success');
+}
+
+function editDoc(id) {
+  const d = (state.docs || []).find(x => x.id === id);
+  if (!d) return;
+  editingDocId = id;
+  document.getElementById('doc-title').value = d.title || '';
+  document.getElementById('doc-url').value = d.url || '';
+  document.getElementById('doc-note').value = d.note || '';
+  document.getElementById('doc-save-btn').textContent = '💾 更新';
+  document.getElementById('doc-cancel-btn').style.display = '';
+  document.getElementById('doc-title').focus();
+}
+
+function resetDocForm() {
+  editingDocId = null;
+  ['doc-title', 'doc-url', 'doc-note'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('doc-save-btn').textContent = '＋ 追加';
+  document.getElementById('doc-cancel-btn').style.display = 'none';
+}
+
+function deleteDoc(id) {
+  showConfirm('資料削除', 'この資料を一覧から削除しますか？（ファイル自体は削除されません）', () => {
+    state.docs = (state.docs || []).filter(d => d.id !== id);
+    if (editingDocId === id) resetDocForm();
+    renderDocList();
+    scheduleSave();
+    showToast('削除しました');
+  });
+}
+
+function moveItem(key, i, dir) {
+  const arr = state[key] || [];
+  const j = i + dir;
+  if (j < 0 || j >= arr.length) return;
+  [arr[i], arr[j]] = [arr[j], arr[i]];
+  renderContentAdmin();
+  scheduleSave();
+}
 
 // ============================================================
 // STANDINGS HELPER（公開ページと同じ順位決定ロジック）

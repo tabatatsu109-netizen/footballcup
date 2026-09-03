@@ -741,6 +741,76 @@ img { max-width: 100%; display: block; }
   .br-round-matches { flex: 1; justify-content: space-around; }
 }
 
+/* ================================================================
+   SCHEDULE VIEW SWITCH / COURT HEADINGS
+   ================================================================ */
+.filter-tab.view { border-radius: 6px; }
+.filter-tab.view.active { background: var(--bg5); border-color: var(--border2); color: var(--accent); }
+.day-heading.court { color: var(--text); font-family: var(--font-body); font-size: 13px; letter-spacing: 0.04em; text-transform: none; display: flex; align-items: baseline; gap: 10px; }
+.day-heading.court::before { content: '▮'; color: var(--accent); }
+.day-heading.court .sub { font-size: 11px; color: var(--text3); font-weight: 400; }
+#sched-team-wrap .myteam-select { max-width: 420px; }
+
+/* ================================================================
+   DOCS（大会資料）
+   ================================================================ */
+.doc-list { display: flex; flex-direction: column; gap: 6px; }
+.doc-item {
+  display: grid; grid-template-columns: 32px 1fr auto; align-items: center; gap: 12px;
+  background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: 12px 14px; transition: var(--tr);
+}
+.doc-item:hover { border-color: var(--accent); background: var(--bg3); }
+.doc-icon { font-size: 20px; text-align: center; }
+.doc-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.doc-title { font-size: 14px; font-weight: 700; }
+.doc-note { font-size: 11px; color: var(--text3); }
+.doc-arrow { color: var(--accent); font-weight: 700; }
+
+/* ================================================================
+   TEAMS（参加チーム一覧）
+   ================================================================ */
+.team-group + .team-group { margin-top: 22px; }
+.team-group-title {
+  font-family: var(--font-display); font-size: 12px; letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--accent); margin-bottom: 10px; display: flex; align-items: baseline; gap: 10px;
+}
+.team-group-title span { color: var(--text3); font-family: var(--font-body); letter-spacing: 0; font-size: 11px; }
+.team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+.team-card {
+  display: grid; grid-template-columns: 52px 1fr; gap: 12px; align-items: start;
+  background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px;
+}
+.team-card.mine { border-color: rgba(255,214,0,0.5); box-shadow: inset 3px 0 0 var(--yellow); }
+.team-logo { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; background: #fff; border: 1px solid var(--border); }
+.team-logo.ph {
+  display: flex; align-items: center; justify-content: center;
+  background: var(--bg4); color: var(--accent); font-family: var(--font-display); font-size: 22px; font-weight: 600;
+}
+.team-card-body { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.team-card-name { font-size: 15px; font-weight: 700; line-height: 1.3; }
+.team-card-region { font-size: 11px; color: var(--text2); }
+.team-card-intro { font-size: 12px; color: var(--text2); line-height: 1.6; margin-top: 2px; white-space: pre-line; }
+.team-card-links { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.team-card-links a { font-size: 11px; color: var(--accent); background: var(--accent3); border-radius: 20px; padding: 2px 9px; }
+
+/* ================================================================
+   SPONSORS（カード内容）
+   ================================================================ */
+.sponsor-card {
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center;
+  padding: 14px 16px; min-height: 84px;
+}
+.sponsor-card.gold { min-height: 110px; border-color: rgba(255,214,0,0.35); }
+.sponsor-card img { max-height: 48px; max-width: 160px; width: auto; object-fit: contain; background: #fff; border-radius: 6px; padding: 4px 8px; }
+.sponsor-card.gold img { max-height: 64px; max-width: 200px; }
+.sponsor-name { font-size: 13px; font-weight: 700; }
+.sponsor-card.gold .sponsor-name { font-size: 15px; color: var(--yellow); }
+.sponsor-intro { font-size: 11px; color: var(--text2); line-height: 1.5; max-width: 260px; }
+.sponsor-link { font-size: 10px; color: var(--accent); }
+
+.prose.facility { color: var(--text); }
+
 @media (prefers-reduced-motion: reduce) {
   .tab-panel.active, .pulse-dot, .sync-dot.loading, .emg-item { animation: none; }
 }
